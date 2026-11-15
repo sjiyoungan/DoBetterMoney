@@ -871,23 +871,33 @@ export default function App() {
     amount: number
     kind?: "transfer" | "borrow"
     note?: string
+    allocations?: { categoryId: string; amount: number }[]
   }) {
-    if (input.amount <= 0) return
+    const rows =
+      input.allocations && input.allocations.length > 0
+        ? input.allocations
+        : [{ categoryId: input.categoryId, amount: input.amount }]
+    const valid = rows.filter(
+      (row) => row.categoryId && Number.isFinite(row.amount) && row.amount > 0,
+    )
+    if (valid.length === 0) return
     const note = input.note?.trim()
+    const kind = input.kind ?? "transfer"
+    const today = new Date().toISOString().slice(0, 10)
     recordHistory()
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => ({
         ...year,
         withdrawals: [
           ...year.withdrawals,
-          {
+          ...valid.map((row) => ({
             id: crypto.randomUUID(),
-            date: new Date().toISOString().slice(0, 10),
-            amount: input.amount,
-            categoryId: input.categoryId,
-            kind: input.kind ?? "transfer",
+            date: today,
+            amount: row.amount,
+            categoryId: row.categoryId,
+            kind,
             ...(note ? { note } : {}),
-          },
+          })),
         ],
       })),
     )

@@ -37,7 +37,7 @@ export type CashMoveSubmit = {
   amount: number
   kind?: WithdrawalKind
   note?: string
-  /** Deposit only: one deposit per allocation when splitting a total. */
+  /** One ledger entry per allocation when splitting a total. */
   allocations?: CashMoveAllocation[]
 }
 
@@ -52,7 +52,7 @@ type Props = {
   onOpenChange: (open: boolean) => void
   mode: "withdraw" | "deposit"
   options: CashMoveOption[]
-  /** When true (withdraw), amount is capped to the category balance. */
+  /** When true (withdraw), each allocation is capped to that category's balance. */
   capToBalance?: boolean
   onSubmit: (input: CashMoveSubmit) => void
 }
@@ -73,8 +73,6 @@ export function CashMoveDialog({
   capToBalance = mode === "withdraw",
   onSubmit,
 }: Props) {
-  const [categoryId, setCategoryId] = useState("")
-  const [amount, setAmount] = useState("")
   const [kind, setKind] = useState<WithdrawalKind>("transfer")
   const [note, setNote] = useState("")
   const [totalAmount, setTotalAmount] = useState("")
@@ -82,29 +80,45 @@ export function CashMoveDialog({
 
   useEffect(() => {
     if (!open) return
-    setAmount("")
     setKind("transfer")
     setNote("")
     setTotalAmount("")
     setAllocations([newDraft(options[0]?.id ?? "")])
-    if (categoryId && options.some((o) => o.id === categoryId)) return
-    setCategoryId(options[0]?.id ?? "")
-  }, [open, options, categoryId])
+  }, [open, options])
 
   const total = Number(totalAmount)
+  const balanceById = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const opt of options) map.set(opt.id, opt.amount)
+    return map
+  }, [options])
+
   const parsedAllocations = useMemo(() => {
     return allocations
-      .map((row) => ({
-        categoryId: row.categoryId,
-        amount: Number(row.amount),
-      }))
-      .filter(
-        (row) =>
-          row.categoryId &&
-          Number.isFinite(row.amount) &&
-          row.amount > 0,
-      )
-  }, [allocations])
+      .map((row) => {
+        let amount = Number(row.amount)
+        if (!row.categoryId || !Number.isFinite(amount) || amount <= 0) {
+          return null
+        }
+        if (capToBalance) {
+          const max = balanceById.get(row.categoryId) ?? 0
+          amount = Math.min(amount, max)
+        }
+        if (amount <= 0) return null
+        return { categoryId: row.categoryId, amount }
+      })
+      .filter((row): row is CashMoveAllocation => row !== null)
+  }, [allocations, balanceById, capToBalance])
+
+  const overBalance = useMemo(() => {
+    if (!capToBalance) return false
+    return allocations.some((row) => {
+      const n = Number(row.amount)
+      if (!row.categoryId || !Number.isFinite(n) || n <= 0) return false
+      const max = balanceById.get(row.categoryId) ?? 0
+      return n > max + 0.001
+    })
+  }, [allocations, balanceById, capToBalance])
 
   const allocated = parsedAllocations.reduce((sum, row) => sum + row.amount, 0)
   const remaining =
@@ -115,6 +129,14 @@ export function CashMoveDialog({
   const usedCategoryIds = new Set(
     allocations.map((row) => row.categoryId).filter(Boolean),
   )
+
+  const ready =
+    Number.isFinite(total) &&
+    total > 0 &&
+    parsedAllocations.length > 0 &&
+    Math.abs(remaining) <= 0.001 &&
+    !overBalance &&
+    options.length > 0
 
   function updateAllocation(
     key: string,
@@ -139,39 +161,15 @@ export function CashMoveDialog({
     setAllocations((prev) => [...prev, draft])
   }
 
-  function submitWithdraw() {
-    const n = Number(amount)
-    if (!categoryId || !Number.isFinite(n) || n <= 0) return
-    const max = options.find((o) => o.id === categoryId)?.amount ?? 0
-    const capped = capToBalance ? Math.min(n, max) : n
-    if (capped <= 0) return
-    const trimmed = note.trim()
-    onSubmit({
-      categoryId,
-      amount: capped,
-      kind,
-      ...(trimmed ? { note: trimmed } : {}),
-    })
-    onOpenChange(false)
-    setAmount("")
-    setNote("")
-  }
-
-  function submitDeposit() {
-    if (
-      !Number.isFinite(total) ||
-      total <= 0 ||
-      parsedAllocations.length === 0 ||
-      Math.abs(remaining) > 0.001
-    ) {
-      return
-    }
+  function submit() {
+    if (!ready) return
     const trimmed = note.trim()
     const first = parsedAllocations[0]!
     onSubmit({
       categoryId: first.categoryId,
       amount: first.amount,
       allocations: parsedAllocations,
+      ...(mode === "withdraw" ? { kind } : {}),
       ...(trimmed ? { note: trimmed } : {}),
     })
     onOpenChange(false)
@@ -182,12 +180,7 @@ export function CashMoveDialog({
 
   const title = mode === "withdraw" ? "Withdraw" : "Deposit"
   const showBalance = mode === "withdraw" || options.some((o) => o.amount !== 0)
-  const depositReady =
-    Number.isFinite(total) &&
-    total > 0 &&
-    parsedAllocations.length > 0 &&
-    Math.abs(remaining) <= 0.001 &&
-    options.length > 0
+  const allocateLabel = mode === "withdraw" ? "Take from" : "Allocate to"
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -196,159 +189,116 @@ export function CashMoveDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
 
-        {mode === "deposit" ? (
-          <div className="grid gap-4 py-2">
-            <div className="grid gap-2">
-              <Label htmlFor="deposit-total">Amount</Label>
-              <Input
-                id="deposit-total"
-                type="number"
-                min={0}
-                step="0.01"
-                inputMode="decimal"
-                placeholder="0"
-                value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
-              />
-            </div>
+        <div className="grid gap-4 py-2">
+          <div className="grid gap-2">
+            <Label htmlFor={`${mode}-total`}>Amount</Label>
+            <Input
+              id={`${mode}-total`}
+              type="number"
+              min={0}
+              step="0.01"
+              inputMode="decimal"
+              placeholder="0"
+              value={totalAmount}
+              onChange={(e) => setTotalAmount(e.target.value)}
+            />
+          </div>
 
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label>Allocate to</Label>
-                {Number.isFinite(total) && total > 0 ? (
-                  <p
-                    className={cn(
-                      "text-xs tabular-nums",
-                      Math.abs(remaining) <= 0.001
-                        ? "text-muted-foreground"
-                        : remaining < 0
-                          ? "text-red-600"
-                          : "text-muted-foreground",
-                    )}
-                  >
-                    {Math.abs(remaining) <= 0.001
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label>{allocateLabel}</Label>
+              {Number.isFinite(total) && total > 0 ? (
+                <p
+                  className={cn(
+                    "text-xs tabular-nums",
+                    overBalance || remaining < 0
+                      ? "text-red-600"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {overBalance
+                    ? "Over category balance"
+                    : Math.abs(remaining) <= 0.001
                       ? "Fully allocated"
                       : remaining > 0
                         ? `${formatMoney(remaining)} left`
                         : `${formatMoney(Math.abs(remaining))} over`}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="grid gap-2">
-                {allocations.map((row) => {
-                  const available = options.filter(
-                    (o) =>
-                      o.id === row.categoryId || !usedCategoryIds.has(o.id),
-                  )
-                  return (
-                    <div
-                      key={row.key}
-                      className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2"
-                    >
-                      <Select
-                        value={row.categoryId}
-                        onValueChange={(value) =>
-                          updateAllocation(row.key, { categoryId: value })
-                        }
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {available.map((opt) => (
-                            <SelectItem key={opt.id} value={opt.id}>
-                              {showBalance
-                                ? `${opt.name} (${formatMoney(opt.amount)})`
-                                : opt.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        inputMode="decimal"
-                        placeholder="0"
-                        value={row.amount}
-                        onChange={(e) =>
-                          updateAllocation(row.key, {
-                            amount: e.target.value,
-                          })
-                        }
-                      />
-                      <button
-                        type="button"
-                        title="Remove"
-                        aria-label="Remove allocation"
-                        disabled={allocations.length <= 1}
-                        className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-                        onClick={() => removeAllocation(row.key)}
-                      >
-                        <Trash2 className="size-4" strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {options.length > allocations.length ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-8 justify-start px-2 text-muted-foreground hover:text-foreground"
-                  onClick={addAllocation}
-                >
-                  <Plus className="size-4" strokeWidth={1.75} />
-                  Add category
-                </Button>
+                </p>
               ) : null}
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="deposit-note">Comment</Label>
-              <Input
-                id="deposit-note"
-                type="text"
-                placeholder="Optional"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
+              {allocations.map((row) => {
+                const available = options.filter(
+                  (o) =>
+                    o.id === row.categoryId || !usedCategoryIds.has(o.id),
+                )
+                return (
+                  <div
+                    key={row.key}
+                    className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2"
+                  >
+                    <Select
+                      value={row.categoryId}
+                      onValueChange={(value) =>
+                        updateAllocation(row.key, { categoryId: value })
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {available.map((opt) => (
+                          <SelectItem key={opt.id} value={opt.id}>
+                            {showBalance
+                              ? `${opt.name} (${formatMoney(opt.amount)})`
+                              : opt.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={row.amount}
+                      onChange={(e) =>
+                        updateAllocation(row.key, {
+                          amount: e.target.value,
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      title="Remove"
+                      aria-label="Remove allocation"
+                      disabled={allocations.length <= 1}
+                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+                      onClick={() => removeAllocation(row.key)}
+                    >
+                      <Trash2 className="size-4" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                )
+              })}
             </div>
+
+            {options.length > allocations.length ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-8 justify-start px-2 text-muted-foreground hover:text-foreground"
+                onClick={addAllocation}
+              >
+                <Plus className="size-4" strokeWidth={1.75} />
+                Add category
+              </Button>
+            ) : null}
           </div>
-        ) : (
-          <div className="grid gap-4 py-2">
-            <div className="grid gap-2">
-              <Label htmlFor={`${mode}-category`}>Category</Label>
-              <Select value={categoryId} onValueChange={setCategoryId}>
-                <SelectTrigger id={`${mode}-category`} className="w-full">
-                  <SelectValue placeholder="Choose a category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {options.map((row) => (
-                    <SelectItem key={row.id} value={row.id}>
-                      {showBalance
-                        ? `${row.name} (${formatMoney(row.amount)})`
-                        : row.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor={`${mode}-amount`}>Amount</Label>
-              <Input
-                id={`${mode}-amount`}
-                type="number"
-                min={0}
-                step="0.01"
-                inputMode="decimal"
-                placeholder="0"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-            </div>
+
+          {mode === "withdraw" ? (
             <div className="grid gap-2">
               <Label>Type</Label>
               <div className="grid grid-cols-2 gap-2">
@@ -384,18 +334,19 @@ export function CashMoveDialog({
                 </button>
               </div>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor={`${mode}-note`}>Comment</Label>
-              <Input
-                id={`${mode}-note`}
-                type="text"
-                placeholder="Optional"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </div>
+          ) : null}
+
+          <div className="grid gap-2">
+            <Label htmlFor={`${mode}-note`}>Comment</Label>
+            <Input
+              id={`${mode}-note`}
+              type="text"
+              placeholder="Optional"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
           </div>
-        )}
+        </div>
 
         <DialogFooter>
           <Button
@@ -406,28 +357,9 @@ export function CashMoveDialog({
           >
             Cancel
           </Button>
-          {mode === "deposit" ? (
-            <Button
-              type="button"
-              disabled={!depositReady}
-              onClick={submitDeposit}
-            >
-              Deposit
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              disabled={
-                !categoryId ||
-                !Number.isFinite(Number(amount)) ||
-                Number(amount) <= 0 ||
-                options.length === 0
-              }
-              onClick={submitWithdraw}
-            >
-              Withdraw
-            </Button>
-          )}
+          <Button type="button" disabled={!ready} onClick={submit}>
+            {title}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

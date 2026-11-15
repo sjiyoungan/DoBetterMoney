@@ -57,6 +57,7 @@ type Props = {
     amount: number
     kind?: "transfer" | "borrow"
     note?: string
+    allocations?: { categoryId: string; amount: number }[]
   }) => void
   onDeposit: (input: {
     categoryId: string
