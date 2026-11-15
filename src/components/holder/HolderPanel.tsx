@@ -62,6 +62,7 @@ type Props = {
     categoryId: string
     amount: number
     note?: string
+    allocations?: { categoryId: string; amount: number }[]
   }) => void
   onRepayBorrow: (withdrawalId: string) => void
   onCategoryNoteChange: (categoryId: string, note: string) => void
