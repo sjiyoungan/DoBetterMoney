@@ -155,6 +155,20 @@ export type JiTransferLog = {
   undoneAt?: string
 }
 
+/**
+ * Ji dismissed a checked allocation without receiving it (Liz kept the money).
+ * Keyed like allocations: `${categoryId}::${paycheckId}`.
+ */
+export type JiTransferSkip = {
+  id: string
+  paycheckId: string
+  categoryId: string
+  /** Paycheck ISO date (for display). */
+  paycheckDate: string
+  amount: number
+  skippedAt: string
+}
+
 /** One calendar year's budget grid data */
 export type YearBudget = {
   paychecks: Paycheck[]
@@ -172,6 +186,8 @@ export type YearBudget = {
   jiAccountSources?: JiTransferSource[]
   /** Ji Done / undo history for put-away confirmations. */
   jiTransferLog?: JiTransferLog[]
+  /** Rows Ji removed from Transfer without putting money away. */
+  jiTransferSkips?: JiTransferSkip[]
 }
 
 /**

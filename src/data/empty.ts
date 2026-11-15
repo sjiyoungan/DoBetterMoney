@@ -12,6 +12,7 @@ export function emptyYearBudget(): YearBudget {
     jiTransferSources: [],
     jiAccountSources: [],
     jiTransferLog: [],
+    jiTransferSkips: [],
   }
 }
 

@@ -799,6 +799,43 @@ export default function App() {
     )
   }
 
+  function onSkipTransferRow(input: {
+    paycheckId: string
+    paycheckDate: string
+    categoryId: string
+    amount: number
+  }) {
+    recordHistory()
+    patchWorkspace((prev) =>
+      updateActiveYearBudget(prev, (year) => {
+        const existing = year.jiTransferSkips ?? []
+        if (
+          existing.some(
+            (s) =>
+              s.paycheckId === input.paycheckId &&
+              s.categoryId === input.categoryId,
+          )
+        ) {
+          return year
+        }
+        return {
+          ...year,
+          jiTransferSkips: [
+            ...existing,
+            {
+              id: crypto.randomUUID(),
+              paycheckId: input.paycheckId,
+              paycheckDate: input.paycheckDate,
+              categoryId: input.categoryId,
+              amount: input.amount,
+              skippedAt: new Date().toISOString(),
+            },
+          ],
+        }
+      }),
+    )
+  }
+
   function onSaveTransferSources(sources: JiTransferSource[]) {
     recordHistory()
     patchWorkspace((prev) =>
@@ -1017,6 +1054,7 @@ export default function App() {
                 onSaveTransferSources={onSaveTransferSources}
                 onSaveAccountSources={onSaveAccountSources}
                 onSaveTransferLog={onSaveTransferLog}
+                onSkipTransferRow={onSkipTransferRow}
                 onWithdraw={onWithdraw}
                 onDeposit={onDeposit}
                 onRepayBorrow={onRepayBorrow}

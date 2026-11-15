@@ -103,6 +103,7 @@ export function normalizeWorkspace(
         ...years[key],
         doneKeys: years[key]?.doneKeys ?? [],
         jiTransferLog: years[key]?.jiTransferLog ?? [],
+        jiTransferSkips: years[key]?.jiTransferSkips ?? [],
         jiTransferSources: years[key]?.jiTransferSources ?? [],
         jiAccountSources: years[key]?.jiAccountSources ?? [],
       }
@@ -486,6 +487,7 @@ export function createNextYear(workspace: BudgetWorkspace): BudgetWorkspace {
       ? source.jiAccountSources.map((s) => ({ ...s }))
       : [],
     jiTransferLog: [],
+    jiTransferSkips: [],
   }
 
   return {

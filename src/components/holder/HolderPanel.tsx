@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { History, Settings, Undo2 } from "lucide-react"
+import { History, Settings, Trash2, Undo2 } from "lucide-react"
 import {
   BorrowedMoneyCard,
   openBorrowedRows,
@@ -46,6 +46,12 @@ type Props = {
   onSaveTransferSources: (sources: JiTransferSource[]) => void
   onSaveAccountSources: (sources: JiTransferSource[]) => void
   onSaveTransferLog: (log: JiTransferLog[]) => void
+  onSkipTransferRow: (input: {
+    paycheckId: string
+    paycheckDate: string
+    categoryId: string
+    amount: number
+  }) => void
   onWithdraw: (input: {
     categoryId: string
     amount: number
@@ -81,6 +87,7 @@ export function HolderPanel({
   onSaveTransferSources,
   onSaveAccountSources,
   onSaveTransferLog,
+  onSkipTransferRow,
   onWithdraw,
   onDeposit,
   onRepayBorrow,
@@ -100,6 +107,7 @@ export function HolderPanel({
   const sources = workspace.jiTransferSources
   const accountSources = workspace.jiAccountSources
   const log = workspace.jiTransferLog ?? []
+  const skips = workspace.jiTransferSkips ?? []
   const withdrawals = workspace.withdrawals ?? []
   const deposits = workspace.deposits ?? []
 
@@ -111,8 +119,9 @@ export function HolderPanel({
         doneKeys,
         sources,
         log,
+        skips,
       ),
-    [workspace.paychecks, workspace.buckets, doneKeys, sources, log],
+    [workspace.paychecks, workspace.buckets, doneKeys, sources, log, skips],
   )
 
   useEffect(() => {
@@ -149,6 +158,7 @@ export function HolderPanel({
         doneKeys,
         sources,
         log,
+        skips,
       )
     : []
 
@@ -290,9 +300,28 @@ export function HolderPanel({
                     <span className="min-w-0 truncate text-foreground">
                       {row.categoryName}
                     </span>
-                    <span className="shrink-0 tabular-nums text-foreground">
-                      {formatMoney(row.amount)}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="tabular-nums text-foreground">
+                        {formatMoney(row.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        title="Remove — she kept this money"
+                        aria-label={`Remove ${row.categoryName} from transfer`}
+                        className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        onClick={() => {
+                          if (!selectedPaycheck) return
+                          onSkipTransferRow({
+                            paycheckId: selectedPaycheck.id,
+                            paycheckDate: selectedPaycheck.date,
+                            categoryId: row.categoryId,
+                            amount: row.amount,
+                          })
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

@@ -3,6 +3,7 @@ import type {
   Bucket,
   Category,
   JiTransferLog,
+  JiTransferSkip,
   JiTransferSource,
   Paycheck,
   TotalSource,
@@ -62,13 +63,25 @@ function activeConfirmations(log: JiTransferLog[] | undefined) {
   return (log ?? []).filter((e) => !e.undoneAt)
 }
 
-/** Liz-checked amounts for a paycheck that Ji has not confirmed yet. */
+function skippedCategoryIds(
+  skips: JiTransferSkip[] | undefined,
+  paycheckId: string,
+): Set<string> {
+  return new Set(
+    (skips ?? [])
+      .filter((s) => s.paycheckId === paycheckId)
+      .map((s) => s.categoryId),
+  )
+}
+
+/** Liz-checked amounts for a paycheck that Ji has not confirmed or skipped yet. */
 export function transferRowsForPaycheck(
   buckets: Bucket[],
   paycheck: Paycheck,
   doneKeys: ReadonlySet<string>,
   sources: JiTransferSource[] | undefined,
   log: JiTransferLog[] | undefined,
+  skips?: JiTransferSkip[],
 ): TransferRow[] {
   const allowed = resolveTransferCategoryIds(buckets, sources)
   const confirmed = new Set(
@@ -76,10 +89,17 @@ export function transferRowsForPaycheck(
       .filter((e) => e.paycheckId === paycheck.id)
       .flatMap((e) => e.categoryIds),
   )
+  const skipped = skippedCategoryIds(skips, paycheck.id)
 
   const rows: TransferRow[] = []
   for (const bucket of buckets) {
-    if (bucket.kind !== "spending" && bucket.kind !== "savings") continue
+    if (
+      bucket.kind !== "spending" &&
+      bucket.kind !== "savings" &&
+      bucket.kind !== "payback"
+    ) {
+      continue
+    }
     for (const cat of bucket.categories) {
       if (!categoryAllowed(cat, allowed)) continue
       const amount = allocationAmount(cat, paycheck.date)
@@ -87,6 +107,7 @@ export function transferRowsForPaycheck(
       const key = allocationKey(cat.id, paycheck.id)
       if (!doneKeys.has(key)) continue
       if (confirmed.has(cat.id)) continue
+      if (skipped.has(cat.id)) continue
       rows.push({
         categoryId: cat.id,
         categoryName: cat.name,
@@ -107,6 +128,7 @@ export function pendingTransferPaychecks(
   doneKeys: ReadonlySet<string>,
   sources: JiTransferSource[] | undefined,
   log: JiTransferLog[] | undefined,
+  skips?: JiTransferSkip[],
   today = new Date().toISOString().slice(0, 10),
 ): Paycheck[] {
   const upcomingIndex = paychecks.findIndex(
@@ -124,7 +146,8 @@ export function pendingTransferPaychecks(
     .filter((_, i) => i <= cutoff)
     .filter(
       (p) =>
-        transferRowsForPaycheck(buckets, p, doneKeys, sources, log).length > 0,
+        transferRowsForPaycheck(buckets, p, doneKeys, sources, log, skips)
+          .length > 0,
     )
     .sort((a, b) => a.date.localeCompare(b.date))
 }
