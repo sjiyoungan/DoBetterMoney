@@ -95,7 +95,7 @@ export function CashMoveDialog({
     setKind("transfer")
     setNote("")
     setTotalAmount("")
-    setAllocations([newDraft(options[0]?.id ?? "")])
+    setAllocations([newDraft()])
     setAmountError(null)
   }, [open, options])
 
@@ -214,11 +214,9 @@ export function CashMoveDialog({
   }
 
   function addAllocation() {
-    const nextId =
-      options.find((o) => !usedCategoryIds.has(o.id))?.id ?? ""
-    const draft = newDraft(nextId)
+    const draft = newDraft()
     if (remaining > 0) {
-      draft.amount = formatAmountValue(cappedDesired(nextId, remaining))
+      draft.amount = formatAmountValue(remaining)
     }
     setAmountError(null)
     setAllocations((prev) => [...prev, draft])
@@ -239,7 +237,7 @@ export function CashMoveDialog({
     setTotalAmount("")
     setNote("")
     setAmountError(null)
-    setAllocations([newDraft(options[0]?.id ?? "")])
+    setAllocations([newDraft()])
   }
 
   const title = mode === "withdraw" ? "Withdraw" : "Deposit"
@@ -302,13 +300,13 @@ export function CashMoveDialog({
                   <div key={row.key} className="grid gap-1">
                     <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2">
                       <Select
-                        value={row.categoryId}
+                        value={row.categoryId || undefined}
                         onValueChange={(value) =>
                           onCategoryChange(row.key, value)
                         }
                       >
                         <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Category" />
+                          <SelectValue placeholder="Select a category" />
                         </SelectTrigger>
                         <SelectContent>
                           {available.map((opt) => (
