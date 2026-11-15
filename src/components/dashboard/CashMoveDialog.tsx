@@ -52,10 +52,13 @@ type Props = {
   onOpenChange: (open: boolean) => void
   mode: "withdraw" | "deposit"
   options: CashMoveOption[]
-  /** When true (withdraw), each allocation is capped to that category's balance. */
+  /** When true (withdraw), amounts cannot exceed that category's balance. */
   capToBalance?: boolean
   onSubmit: (input: CashMoveSubmit) => void
 }
+
+const noSpinnerClass =
+  "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 
 function newDraft(categoryId = ""): AllocationDraft {
   return {
@@ -63,6 +66,11 @@ function newDraft(categoryId = ""): AllocationDraft {
     categoryId,
     amount: "",
   }
+}
+
+function formatAmountValue(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return ""
+  return String(Math.round(n * 100) / 100)
 }
 
 export function CashMoveDialog({
@@ -77,6 +85,10 @@ export function CashMoveDialog({
   const [note, setNote] = useState("")
   const [totalAmount, setTotalAmount] = useState("")
   const [allocations, setAllocations] = useState<AllocationDraft[]>([newDraft()])
+  const [amountError, setAmountError] = useState<{
+    key: string
+    message: string
+  } | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -84,6 +96,7 @@ export function CashMoveDialog({
     setNote("")
     setTotalAmount("")
     setAllocations([newDraft(options[0]?.id ?? "")])
+    setAmountError(null)
   }, [open, options])
 
   const total = Number(totalAmount)
@@ -96,29 +109,14 @@ export function CashMoveDialog({
   const parsedAllocations = useMemo(() => {
     return allocations
       .map((row) => {
-        let amount = Number(row.amount)
+        const amount = Number(row.amount)
         if (!row.categoryId || !Number.isFinite(amount) || amount <= 0) {
           return null
         }
-        if (capToBalance) {
-          const max = balanceById.get(row.categoryId) ?? 0
-          amount = Math.min(amount, max)
-        }
-        if (amount <= 0) return null
         return { categoryId: row.categoryId, amount }
       })
       .filter((row): row is CashMoveAllocation => row !== null)
-  }, [allocations, balanceById, capToBalance])
-
-  const overBalance = useMemo(() => {
-    if (!capToBalance) return false
-    return allocations.some((row) => {
-      const n = Number(row.amount)
-      if (!row.categoryId || !Number.isFinite(n) || n <= 0) return false
-      const max = balanceById.get(row.categoryId) ?? 0
-      return n > max + 0.001
-    })
-  }, [allocations, balanceById, capToBalance])
+  }, [allocations])
 
   const allocated = parsedAllocations.reduce((sum, row) => sum + row.amount, 0)
   const remaining =
@@ -135,8 +133,26 @@ export function CashMoveDialog({
     total > 0 &&
     parsedAllocations.length > 0 &&
     Math.abs(remaining) <= 0.001 &&
-    !overBalance &&
     options.length > 0
+
+  function balanceFor(categoryId: string): number {
+    return balanceById.get(categoryId) ?? 0
+  }
+
+  function cappedDesired(categoryId: string, desired: number): number {
+    if (!capToBalance || !categoryId) return desired
+    return Math.min(desired, balanceFor(categoryId))
+  }
+
+  function remainingExcluding(key: string): number {
+    if (!Number.isFinite(total) || total <= 0) return 0
+    const others = allocations.reduce((sum, row) => {
+      if (row.key === key) return sum
+      const n = Number(row.amount)
+      return sum + (Number.isFinite(n) && n > 0 ? n : 0)
+    }, 0)
+    return Math.round((total - others) * 100) / 100
+  }
 
   function updateAllocation(
     key: string,
@@ -147,7 +163,51 @@ export function CashMoveDialog({
     )
   }
 
+  function onCategoryChange(key: string, categoryId: string) {
+    setAmountError((prev) => (prev?.key === key ? null : prev))
+    const row = allocations.find((r) => r.key === key)
+    const current = Number(row?.amount)
+    const left = remainingExcluding(key)
+    let nextAmount = row?.amount ?? ""
+
+    if (!Number.isFinite(current) || current <= 0 || nextAmount === "") {
+      const fill = cappedDesired(categoryId, left)
+      nextAmount = formatAmountValue(fill)
+    } else if (capToBalance && current > balanceFor(categoryId) + 0.001) {
+      nextAmount = formatAmountValue(balanceFor(categoryId))
+    }
+
+    updateAllocation(key, { categoryId, amount: nextAmount })
+  }
+
+  function onAmountEdit(key: string, categoryId: string, raw: string) {
+    if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return
+
+    const n = Number(raw)
+    if (
+      capToBalance &&
+      categoryId &&
+      raw !== "" &&
+      raw !== "." &&
+      Number.isFinite(n) &&
+      n > 0
+    ) {
+      const max = balanceFor(categoryId)
+      if (n > max + 0.001) {
+        setAmountError({
+          key,
+          message: `Only ${formatMoney(max)} in this category`,
+        })
+        return
+      }
+    }
+
+    setAmountError((prev) => (prev?.key === key ? null : prev))
+    updateAllocation(key, { amount: raw })
+  }
+
   function removeAllocation(key: string) {
+    setAmountError((prev) => (prev?.key === key ? null : prev))
     setAllocations((prev) =>
       prev.length <= 1 ? prev : prev.filter((row) => row.key !== key),
     )
@@ -157,7 +217,10 @@ export function CashMoveDialog({
     const nextId =
       options.find((o) => !usedCategoryIds.has(o.id))?.id ?? ""
     const draft = newDraft(nextId)
-    if (remaining > 0) draft.amount = String(remaining)
+    if (remaining > 0) {
+      draft.amount = formatAmountValue(cappedDesired(nextId, remaining))
+    }
+    setAmountError(null)
     setAllocations((prev) => [...prev, draft])
   }
 
@@ -175,6 +238,7 @@ export function CashMoveDialog({
     onOpenChange(false)
     setTotalAmount("")
     setNote("")
+    setAmountError(null)
     setAllocations([newDraft(options[0]?.id ?? "")])
   }
 
@@ -199,6 +263,7 @@ export function CashMoveDialog({
               step="0.01"
               inputMode="decimal"
               placeholder="0"
+              className={noSpinnerClass}
               value={totalAmount}
               onChange={(e) => setTotalAmount(e.target.value)}
             />
@@ -211,18 +276,16 @@ export function CashMoveDialog({
                 <p
                   className={cn(
                     "text-xs tabular-nums",
-                    overBalance || remaining < 0
+                    remaining < 0
                       ? "text-red-600"
                       : "text-muted-foreground",
                   )}
                 >
-                  {overBalance
-                    ? "Over category balance"
-                    : Math.abs(remaining) <= 0.001
-                      ? "Fully allocated"
-                      : remaining > 0
-                        ? `${formatMoney(remaining)} left`
-                        : `${formatMoney(Math.abs(remaining))} over`}
+                  {Math.abs(remaining) <= 0.001
+                    ? "Fully allocated"
+                    : remaining > 0
+                      ? `${formatMoney(remaining)} left`
+                      : `${formatMoney(Math.abs(remaining))} over`}
                 </p>
               ) : null}
             </div>
@@ -233,53 +296,60 @@ export function CashMoveDialog({
                   (o) =>
                     o.id === row.categoryId || !usedCategoryIds.has(o.id),
                 )
+                const rowError =
+                  amountError?.key === row.key ? amountError.message : null
                 return (
-                  <div
-                    key={row.key}
-                    className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2"
-                  >
-                    <Select
-                      value={row.categoryId}
-                      onValueChange={(value) =>
-                        updateAllocation(row.key, { categoryId: value })
-                      }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Category" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {available.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.id}>
-                            {showBalance
-                              ? `${opt.name} (${formatMoney(opt.amount)})`
-                              : opt.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      inputMode="decimal"
-                      placeholder="0"
-                      value={row.amount}
-                      onChange={(e) =>
-                        updateAllocation(row.key, {
-                          amount: e.target.value,
-                        })
-                      }
-                    />
-                    <button
-                      type="button"
-                      title="Remove"
-                      aria-label="Remove allocation"
-                      disabled={allocations.length <= 1}
-                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-                      onClick={() => removeAllocation(row.key)}
-                    >
-                      <Trash2 className="size-4" strokeWidth={1.75} />
-                    </button>
+                  <div key={row.key} className="grid gap-1">
+                    <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2">
+                      <Select
+                        value={row.categoryId}
+                        onValueChange={(value) =>
+                          onCategoryChange(row.key, value)
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {available.map((opt) => (
+                            <SelectItem key={opt.id} value={opt.id}>
+                              {showBalance
+                                ? `${opt.name} (${formatMoney(opt.amount)})`
+                                : opt.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder="0"
+                        className={noSpinnerClass}
+                        value={row.amount}
+                        onChange={(e) =>
+                          onAmountEdit(
+                            row.key,
+                            row.categoryId,
+                            e.target.value,
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        title="Remove"
+                        aria-label="Remove allocation"
+                        disabled={allocations.length <= 1}
+                        className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+                        onClick={() => removeAllocation(row.key)}
+                      >
+                        <Trash2 className="size-4" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                    {rowError ? (
+                      <p className="text-xs text-red-600">{rowError}</p>
+                    ) : null}
                   </div>
                 )
               })}
