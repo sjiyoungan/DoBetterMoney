@@ -487,14 +487,6 @@ export function HolderPanel({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                title="Choose groups and categories"
-                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                onClick={() => setAccountSettingsOpen(true)}
-              >
-                <Settings className="size-4" />
-              </button>
-              <button
-                type="button"
                 disabled={depositOptions.length === 0}
                 className="rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
                 onClick={() => setDepositOpen(true)}
@@ -508,6 +500,14 @@ export function HolderPanel({
                 onClick={() => setWithdrawOpen(true)}
               >
                 Withdraw
+              </button>
+              <button
+                type="button"
+                title="Choose groups and categories"
+                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                onClick={() => setAccountSettingsOpen(true)}
+              >
+                <Settings className="size-4" />
               </button>
             </div>
           </div>
