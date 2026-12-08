@@ -221,7 +221,7 @@ export function HolderPanel({
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">
         <section className="flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white">
-        <div className="border-b border-neutral-200 px-6 py-3">
+        <div className="border-b border-neutral-200 py-3 pl-6 pr-4">
           <div className="flex h-8 items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-foreground">
               Transfer
@@ -237,7 +237,7 @@ export function HolderPanel({
           </div>
         </div>
 
-        <div className="flex flex-col px-6">
+        <div className="flex flex-col pl-6 pr-4">
           {pendingPaychecks.length > 0 ? (
             <div className="flex flex-wrap gap-2 pt-4">
               {pendingPaychecks.map((p) => {
@@ -312,7 +312,7 @@ export function HolderPanel({
           )}
         </div>
 
-        <div className="flex justify-end py-3 pl-6 pr-[14px]">
+        <div className="flex justify-end py-3 pl-6 pr-[6px]">
           <Button
             type="button"
             disabled={!selectedPaycheck || rows.length === 0}
@@ -340,7 +340,7 @@ export function HolderPanel({
       </div>
 
       <section className="flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white">
-        <div className="border-b border-neutral-200 px-6 py-3">
+        <div className="border-b border-neutral-200 py-3 pl-6 pr-4">
           <div className="flex h-8 items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-foreground">
               Account balance
@@ -375,7 +375,7 @@ export function HolderPanel({
         </div>
         <div className="flex flex-col">
           {accountRows.length === 0 ? (
-            <p className="px-6 py-4 text-sm text-muted-foreground">
+            <p className="py-4 pl-6 pr-4 text-sm text-muted-foreground">
               No savings categories yet.
             </p>
           ) : (
@@ -385,7 +385,7 @@ export function HolderPanel({
                   <button
                     type="button"
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 px-6 py-2.5 text-left text-sm transition-[background] duration-150",
+                      "flex w-full items-center justify-between gap-3 py-2.5 pl-6 pr-4 text-left text-sm transition-[background] duration-150",
                       blushHoverClass,
                     )}
                     onClick={() => setSelectedCategoryId(row.id)}
@@ -408,7 +408,7 @@ export function HolderPanel({
               ))}
             </ul>
           )}
-          <div className="flex items-center justify-between border-t border-neutral-200 px-6 py-4 text-sm font-semibold">
+          <div className="flex items-center justify-between border-t border-neutral-200 py-4 pl-6 pr-4 text-sm font-semibold">
             <span>Total</span>
             <span className="tabular-nums">{formatMoney(accountTotal)}</span>
           </div>

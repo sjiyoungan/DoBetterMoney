@@ -55,7 +55,7 @@ export function BorrowedMoneyCard({
           className,
         )}
       >
-        <div className="border-b border-neutral-200 px-6 py-3">
+        <div className="border-b border-neutral-200 py-3 pl-6 pr-4">
           <div className="flex h-8 items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-foreground">
               Borrowed
@@ -80,7 +80,7 @@ export function BorrowedMoneyCard({
           </div>
         </div>
         {rows.length === 0 ? (
-          <p className="px-6 py-4 text-sm text-muted-foreground">
+          <p className="py-4 pl-6 pr-4 text-sm text-muted-foreground">
             No open borrows.
           </p>
         ) : (
@@ -147,7 +147,7 @@ function BorrowedRowItem({
     <li
       className={cn(
         "flex items-center gap-3 text-sm",
-        dense ? "px-6 py-3" : null,
+        dense ? "py-3 pl-6 pr-4" : null,
       )}
     >
       <div className="min-w-0 flex-1">
