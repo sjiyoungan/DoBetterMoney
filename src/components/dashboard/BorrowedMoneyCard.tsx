@@ -3,14 +3,26 @@ import { formatMoney, formatPayDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Bucket, Withdrawal } from "@/types/budget"
 
-export type BorrowedRow = {
-  withdrawal: Withdrawal
+export type BorrowedPart = {
+  withdrawalId: string
+  categoryId: string
   categoryName: string
+  amount: number
+}
+
+/** One borrow transaction (may span multiple categories). */
+export type BorrowedRow = {
+  key: string
+  date: string
+  note?: string
+  parts: BorrowedPart[]
+  total: number
+  withdrawalIds: string[]
 }
 
 type Props = {
   rows: BorrowedRow[]
-  onRepay: (withdrawalId: string) => void
+  onRepay: (withdrawalIds: string[]) => void
   /** Opens transfer history (Ji section header). */
   onOpenHistory?: () => void
   /** `card` matches Liz summary cards; `section` matches Ji panel blocks. */
@@ -28,14 +40,41 @@ export function openBorrowedRows(
       nameById.set(category.id, category.name)
     }
   }
-  return withdrawals
-    .filter((w) => w.kind === "borrow" && !w.repaidAt && !w.undoneAt)
-    .slice()
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .map((withdrawal) => ({
-      withdrawal,
+
+  const open = withdrawals.filter(
+    (w) => w.kind === "borrow" && !w.repaidAt && !w.undoneAt,
+  )
+  const groups = new Map<string, BorrowedRow>()
+
+  for (const withdrawal of open) {
+    const key = withdrawal.batchId
+      ? `batch:${withdrawal.batchId}`
+      : `id:${withdrawal.id}`
+    const part: BorrowedPart = {
+      withdrawalId: withdrawal.id,
+      categoryId: withdrawal.categoryId,
       categoryName: nameById.get(withdrawal.categoryId) ?? "Savings",
-    }))
+      amount: withdrawal.amount,
+    }
+    const existing = groups.get(key)
+    if (existing) {
+      existing.parts.push(part)
+      existing.total += withdrawal.amount
+      existing.withdrawalIds.push(withdrawal.id)
+      if (!existing.note && withdrawal.note) existing.note = withdrawal.note
+      continue
+    }
+    groups.set(key, {
+      key,
+      date: withdrawal.date,
+      note: withdrawal.note,
+      parts: [part],
+      total: withdrawal.amount,
+      withdrawalIds: [withdrawal.id],
+    })
+  }
+
+  return [...groups.values()].sort((a, b) => b.date.localeCompare(a.date))
 }
 
 export function BorrowedMoneyCard({
@@ -45,7 +84,7 @@ export function BorrowedMoneyCard({
   variant = "card",
   className,
 }: Props) {
-  const total = rows.reduce((sum, row) => sum + row.withdrawal.amount, 0)
+  const total = rows.reduce((sum, row) => sum + row.total, 0)
 
   if (variant === "section") {
     return (
@@ -87,7 +126,7 @@ export function BorrowedMoneyCard({
           <ul className="divide-y divide-neutral-100">
             {rows.map((row) => (
               <BorrowedRowItem
-                key={row.withdrawal.id}
+                key={row.key}
                 row={row}
                 onRepay={onRepay}
                 dense
@@ -119,11 +158,7 @@ export function BorrowedMoneyCard({
       ) : (
         <ul className="flex flex-col gap-3">
           {rows.map((row) => (
-            <BorrowedRowItem
-              key={row.withdrawal.id}
-              row={row}
-              onRepay={onRepay}
-            />
+            <BorrowedRowItem key={row.key} row={row} onRepay={onRepay} />
           ))}
         </ul>
       )}
@@ -137,11 +172,14 @@ function BorrowedRowItem({
   dense = false,
 }: {
   row: BorrowedRow
-  onRepay: (withdrawalId: string) => void
+  onRepay: (withdrawalIds: string[]) => void
   dense?: boolean
 }) {
-  const { withdrawal, categoryName } = row
-  const note = withdrawal.note?.trim()
+  const note = row.note?.trim()
+  const split = row.parts.length > 1
+  const categoryLabel = split
+    ? "Split"
+    : (row.parts[0]?.categoryName ?? "Savings")
 
   return (
     <li
@@ -153,15 +191,15 @@ function BorrowedRowItem({
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-2">
           <time
-            dateTime={withdrawal.date}
+            dateTime={row.date}
             className="shrink-0 tabular-nums text-muted-foreground"
           >
-            {formatPayDate(withdrawal.date)}
+            {formatPayDate(row.date)}
           </time>
           <span className="min-w-0 truncate text-foreground">
-            {formatMoney(withdrawal.amount)}
+            {formatMoney(row.total)}
             <span className="text-muted-foreground"> from </span>
-            {categoryName}
+            {categoryLabel}
           </span>
           {note ? (
             <span
@@ -172,13 +210,28 @@ function BorrowedRowItem({
             </span>
           ) : null}
         </div>
+        {split ? (
+          <ul className="mt-1.5 space-y-0.5 pl-[4.5rem] text-xs text-muted-foreground">
+            {row.parts.map((part) => (
+              <li
+                key={part.withdrawalId}
+                className="flex items-center justify-between gap-3"
+              >
+                <span className="min-w-0 truncate">{part.categoryName}</span>
+                <span className="shrink-0 tabular-nums">
+                  {formatMoney(part.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
       <button
         type="button"
         title="Mark paid back"
-        aria-label={`Mark ${formatMoney(withdrawal.amount)} from ${categoryName} as paid back`}
+        aria-label={`Mark ${formatMoney(row.total)} from ${categoryLabel} as paid back`}
         className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        onClick={() => onRepay(withdrawal.id)}
+        onClick={() => onRepay(row.withdrawalIds)}
       >
         <CircleCheck className="size-[18px]" strokeWidth={1.75} />
       </button>

@@ -1212,32 +1212,56 @@ export default function App() {
     )
   }
 
-  function onRepayBorrow(withdrawalId: string) {
+  function onRepayBorrow(withdrawalIds: string[] | string) {
+    const ids = new Set(
+      Array.isArray(withdrawalIds) ? withdrawalIds : [withdrawalIds],
+    )
+    if (ids.size === 0) return
     recordHistory()
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => {
-        const target = year.withdrawals.find((w) => w.id === withdrawalId)
-        if (!target || target.kind !== "borrow" || target.repaidAt) return year
+        const targets = year.withdrawals.filter(
+          (w) =>
+            ids.has(w.id) &&
+            w.kind === "borrow" &&
+            !w.repaidAt &&
+            !w.undoneAt,
+        )
+        if (targets.length === 0) return year
         const today = new Date().toISOString().slice(0, 10)
-        const depositId = crypto.randomUUID()
-        const note = target.note?.trim()
-        return {
-          ...year,
-          withdrawals: year.withdrawals.map((w) =>
-            w.id === withdrawalId
-              ? { ...w, repaidAt: today, repaidDepositId: depositId }
-              : w,
-          ),
-          deposits: [
-            ...(year.deposits ?? []),
-            {
+        const createdAt = new Date().toISOString()
+        const batchId =
+          targets.length > 1 ? crypto.randomUUID() : undefined
+        const repayments = targets.map((target) => {
+          const depositId = crypto.randomUUID()
+          const note = target.note?.trim()
+          return {
+            withdrawalId: target.id,
+            deposit: {
               id: depositId,
               date: today,
               amount: target.amount,
               categoryId: target.categoryId,
-              repayWithdrawalId: withdrawalId,
+              repayWithdrawalId: target.id,
+              createdAt,
+              ...(batchId ? { batchId } : {}),
               ...(note ? { note } : {}),
             },
+          }
+        })
+        const depositByWithdrawal = new Map(
+          repayments.map((r) => [r.withdrawalId, r.deposit.id] as const),
+        )
+        return {
+          ...year,
+          withdrawals: year.withdrawals.map((w) => {
+            const depositId = depositByWithdrawal.get(w.id)
+            if (!depositId) return w
+            return { ...w, repaidAt: today, repaidDepositId: depositId }
+          }),
+          deposits: [
+            ...(year.deposits ?? []),
+            ...repayments.map((r) => r.deposit),
           ],
         }
       }),

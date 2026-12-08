@@ -34,7 +34,7 @@ type Props = {
   doneKeys: Set<string>
   withdrawals?: Withdrawal[]
   deposits?: Deposit[]
-  onRepayBorrow?: (withdrawalId: string) => void
+  onRepayBorrow?: (withdrawalIds: string[] | string) => void
 }
 
 export function BudgetSummaryCards({

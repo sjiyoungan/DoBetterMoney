@@ -119,7 +119,7 @@ type Props = {
     note?: string
     paidBack?: boolean
   }) => void
-  onRepayBorrow: (withdrawalId: string) => void
+  onRepayBorrow: (withdrawalIds: string[] | string) => void
   onCategoryNoteChange: (categoryId: string, note: string) => void
 }
 
