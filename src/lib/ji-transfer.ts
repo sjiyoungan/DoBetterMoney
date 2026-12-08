@@ -208,19 +208,36 @@ export function accountCategoryBalances(
 
   const withdrawnByCategory = new Map<string, number>()
   for (const w of withdrawals) {
-    if ("undoneAt" in w && (w as { undoneAt?: string }).undoneAt) continue
+    const row = w as {
+      categoryId: string
+      amount: number
+      undoneAt?: string
+      kind?: string
+      repaidAt?: string
+    }
+    if (row.undoneAt) continue
+    // Paid-back borrows are status-only — they no longer reduce cash.
+    if (row.kind === "borrow" && row.repaidAt) continue
     withdrawnByCategory.set(
-      w.categoryId,
-      (withdrawnByCategory.get(w.categoryId) ?? 0) + w.amount,
+      row.categoryId,
+      (withdrawnByCategory.get(row.categoryId) ?? 0) + row.amount,
     )
   }
 
   const depositedByCategory = new Map<string, number>()
   for (const d of deposits) {
-    if ("undoneAt" in d && (d as { undoneAt?: string }).undoneAt) continue
+    const row = d as {
+      categoryId: string
+      amount: number
+      undoneAt?: string
+      repayWithdrawalId?: string
+    }
+    if (row.undoneAt) continue
+    // Legacy auto-payback deposits are ignored (status lives on the borrow).
+    if (row.repayWithdrawalId) continue
     depositedByCategory.set(
-      d.categoryId,
-      (depositedByCategory.get(d.categoryId) ?? 0) + d.amount,
+      row.categoryId,
+      (depositedByCategory.get(row.categoryId) ?? 0) + row.amount,
     )
   }
 

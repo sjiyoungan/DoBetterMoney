@@ -212,6 +212,8 @@ function buildCashMoveHistory(
   }
 
   for (const d of deposits) {
+    // Legacy auto-payback deposits are not separate history rows anymore.
+    if (d.repayWithdrawalId) continue
     upsert("deposit", d, { depositIds: [d.id], withdrawalIds: [] })
   }
   for (const w of withdrawals) {
@@ -437,9 +439,14 @@ export function HolderPanel({
   const editCashMoveOptions = useMemo((): CashMoveOption[] => {
     if (!editingCashMove) return depositOptions
     if (editingCashMove.kind === "deposit") return depositOptions
+    // Undone moves and paid-back borrows are already ignored in balances — no credit.
+    if (
+      editingCashMove.undoneAt ||
+      (editingCashMove.withdrawalKind === "borrow" && editingCashMove.paidBack)
+    ) {
+      return accountRows
+    }
     // Active withdrawals already reduced balances — credit them back for editing.
-    // Undone ones are ignored in balances, so no credit.
-    if (editingCashMove.undoneAt) return accountRows
     const credit = new Map<string, number>()
     for (const part of editingCashMove.parts) {
       credit.set(

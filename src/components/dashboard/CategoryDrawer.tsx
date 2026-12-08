@@ -252,10 +252,11 @@ export function CategoryDrawer({
       }
       for (const d of deposits) {
         if (d.categoryId !== category.id) continue
+        if (d.repayWithdrawalId) continue
         items.push({
-          id: `repayment-${d.id}`,
+          id: `deposit-${d.id}`,
           date: d.date,
-          kind: "repayment",
+          kind: "deposit",
           amount: Math.abs(d.amount),
           comment: d.note,
         })

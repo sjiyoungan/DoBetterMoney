@@ -114,10 +114,22 @@ export function savingsActualForCategory(
     }
   }
   const withdrawn = withdrawals
-    .filter((w) => w.categoryId === cat.id && !w.undoneAt)
+    .filter(
+      (w) =>
+        w.categoryId === cat.id &&
+        !w.undoneAt &&
+        // Paid-back borrows are status-only — they no longer reduce cash.
+        !(w.kind === "borrow" && w.repaidAt),
+    )
     .reduce((sum, w) => sum + w.amount, 0)
   const deposited = deposits
-    .filter((d) => d.categoryId === cat.id && !d.undoneAt)
+    .filter(
+      (d) =>
+        d.categoryId === cat.id &&
+        !d.undoneAt &&
+        // Legacy auto-payback deposits are ignored (status lives on the borrow).
+        !d.repayWithdrawalId,
+    )
     .reduce((sum, d) => sum + d.amount, 0)
   return carryOverAt(cat) + inflow - withdrawn + deposited
 }

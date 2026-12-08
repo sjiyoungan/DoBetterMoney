@@ -1166,43 +1166,21 @@ export default function App() {
         const kind = input.kind ?? "transfer"
         const paidBack = kind === "borrow" && Boolean(input.paidBack)
         const today = new Date().toISOString().slice(0, 10)
-        const nextWithdrawals = valid.map((row) => {
-          const id = crypto.randomUUID()
-          return {
-            id,
-            date: input.date,
-            amount: row.amount,
-            categoryId: row.categoryId,
-            kind,
-            createdAt,
-            ...(batchId ? { batchId } : {}),
-            ...(note ? { note } : {}),
-            ...(paidBack
-              ? {
-                  repaidAt: today,
-                  repaidDepositId: crypto.randomUUID(),
-                }
-              : {}),
-          }
-        })
-        const repayDeposits = paidBack
-          ? nextWithdrawals.map((w) => ({
-              id: w.repaidDepositId!,
-              date: today,
-              amount: w.amount,
-              categoryId: w.categoryId,
-              repayWithdrawalId: w.id,
-              createdAt: new Date().toISOString(),
-              ...(note ? { note } : {}),
-            }))
-          : []
+        const nextWithdrawals = valid.map((row) => ({
+          id: crypto.randomUUID(),
+          date: input.date,
+          amount: row.amount,
+          categoryId: row.categoryId,
+          kind,
+          createdAt,
+          ...(batchId ? { batchId } : {}),
+          ...(note ? { note } : {}),
+          ...(paidBack ? { repaidAt: today } : {}),
+        }))
 
         return {
           ...year,
-          deposits: [
-            ...existingDeposits.filter((d) => !removeDeposits.has(d.id)),
-            ...repayDeposits,
-          ],
+          deposits: existingDeposits.filter((d) => !removeDeposits.has(d.id)),
           withdrawals: [
             ...year.withdrawals.filter((w) => !removeWithdrawals.has(w.id)),
             ...nextWithdrawals,
@@ -1220,50 +1198,28 @@ export default function App() {
     recordHistory()
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => {
-        const targets = year.withdrawals.filter(
-          (w) =>
-            ids.has(w.id) &&
-            w.kind === "borrow" &&
-            !w.repaidAt &&
-            !w.undoneAt,
-        )
-        if (targets.length === 0) return year
         const today = new Date().toISOString().slice(0, 10)
-        const createdAt = new Date().toISOString()
-        const batchId =
-          targets.length > 1 ? crypto.randomUUID() : undefined
-        const repayments = targets.map((target) => {
-          const depositId = crypto.randomUUID()
-          const note = target.note?.trim()
-          return {
-            withdrawalId: target.id,
-            deposit: {
-              id: depositId,
-              date: today,
-              amount: target.amount,
-              categoryId: target.categoryId,
-              repayWithdrawalId: target.id,
-              createdAt,
-              ...(batchId ? { batchId } : {}),
-              ...(note ? { note } : {}),
-            },
+        let changed = false
+        const withdrawals = year.withdrawals.map((w) => {
+          if (
+            !ids.has(w.id) ||
+            w.kind !== "borrow" ||
+            w.repaidAt ||
+            w.undoneAt
+          ) {
+            return w
           }
+          changed = true
+          // Status only — no repay deposit. Unpaid → paid back on this borrow.
+          const { repaidDepositId: _d, ...rest } = w
+          return { ...rest, repaidAt: today }
         })
-        const depositByWithdrawal = new Map(
-          repayments.map((r) => [r.withdrawalId, r.deposit.id] as const),
+        if (!changed) return year
+        // Drop any legacy auto-payback deposits tied to these borrows.
+        const deposits = (year.deposits ?? []).filter(
+          (d) => !(d.repayWithdrawalId && ids.has(d.repayWithdrawalId)),
         )
-        return {
-          ...year,
-          withdrawals: year.withdrawals.map((w) => {
-            const depositId = depositByWithdrawal.get(w.id)
-            if (!depositId) return w
-            return { ...w, repaidAt: today, repaidDepositId: depositId }
-          }),
-          deposits: [
-            ...(year.deposits ?? []),
-            ...repayments.map((r) => r.deposit),
-          ],
-        }
+        return { ...year, withdrawals, deposits }
       }),
     )
   }
