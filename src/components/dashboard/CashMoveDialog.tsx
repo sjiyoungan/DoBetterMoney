@@ -403,10 +403,10 @@ export function CashMoveDialog({
                 <button
                   type="button"
                   className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    "rounded-lg border bg-white px-3 py-2 text-left text-sm transition-colors",
                     kind === "transfer"
-                      ? "border-foreground bg-muted/60 text-foreground"
-                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                      ? "border-foreground text-foreground"
+                      : "border-input text-muted-foreground hover:border-neutral-300 hover:text-foreground",
                   )}
                   onClick={() => {
                     setKind("transfer")
@@ -421,10 +421,10 @@ export function CashMoveDialog({
                 <button
                   type="button"
                   className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    "rounded-lg border bg-white px-3 py-2 text-left text-sm transition-colors",
                     kind === "borrow"
-                      ? "border-foreground bg-muted/60 text-foreground"
-                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                      ? "border-foreground text-foreground"
+                      : "border-input text-muted-foreground hover:border-neutral-300 hover:text-foreground",
                   )}
                   onClick={() => setKind("borrow")}
                 >
@@ -438,10 +438,10 @@ export function CashMoveDialog({
                 <button
                   type="button"
                   className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    "rounded-lg border bg-white px-3 py-2 text-left text-sm transition-colors",
                     paidBack
-                      ? "border-foreground bg-muted/60 text-foreground"
-                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                      ? "border-foreground text-foreground"
+                      : "border-input text-muted-foreground hover:border-neutral-300 hover:text-foreground",
                   )}
                   onClick={() => setPaidBack((prev) => !prev)}
                 >
