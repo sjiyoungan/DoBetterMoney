@@ -1031,14 +1031,14 @@ export default function App() {
       />
 
       {planningMode ? (
-        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-[60px] py-2 text-xs text-amber-900">
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 md:px-[60px]">
           Planning mode — this is a worksheet. Edits stay local until you click
           Save.
         </div>
       ) : null}
 
       {freshPreview ? (
-        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-[60px] py-2 text-xs text-amber-900">
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 md:px-[60px]">
           Fresh preview — empty workspace, not saved to your account. Remove{" "}
           <code className="font-mono">?fresh</code> from the URL to use your
           real data.
@@ -1046,19 +1046,19 @@ export default function App() {
       ) : null}
 
       {loadError ? (
-        <div className="shrink-0 border-b border-destructive/30 bg-destructive/10 px-[60px] py-2 text-xs text-destructive">
+        <div className="shrink-0 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive md:px-[60px]">
           Couldn’t load: {loadError}
         </div>
       ) : null}
 
       {saveError ? (
-        <div className="shrink-0 border-b border-destructive/30 bg-destructive/10 px-[60px] py-2 text-xs text-destructive">
+        <div className="shrink-0 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive md:px-[60px]">
           Couldn’t save: {saveError}
         </div>
       ) : null}
 
       {/* Summary + grid fill remaining height; only the table body scrolls */}
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-[60px] pt-4 pb-10">
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pt-4 pb-10 md:px-[60px]">
         {role === "liz" ? (
           <div className="flex min-h-0 flex-1 flex-col gap-6">
             <div className="shrink-0">

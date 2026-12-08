@@ -53,7 +53,7 @@ export function AppHeader({
 
   return (
     <header className="z-50 shrink-0 border-b bg-page">
-      <div className="flex items-center justify-between gap-3 px-[60px] py-3">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 md:px-[60px]">
         <div className="flex h-9 min-w-0 items-center gap-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
