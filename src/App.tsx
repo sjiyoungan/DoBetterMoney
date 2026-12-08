@@ -971,6 +971,66 @@ export default function App() {
     )
   }
 
+  function onReplaceCashMove(input: {
+    mode: "deposit" | "withdrawal"
+    replaceDepositIds: string[]
+    replaceWithdrawalIds: string[]
+    date: string
+    createdAt?: string
+    allocations: { categoryId: string; amount: number }[]
+    kind?: "transfer" | "borrow"
+    note?: string
+  }) {
+    const valid = input.allocations.filter(
+      (row) => row.categoryId && Number.isFinite(row.amount) && row.amount > 0,
+    )
+    if (valid.length === 0) return
+    const note = input.note?.trim()
+    const createdAt = input.createdAt ?? new Date().toISOString()
+    const batchId = valid.length > 1 ? crypto.randomUUID() : undefined
+    const removeDeposits = new Set(input.replaceDepositIds)
+    const removeWithdrawals = new Set(input.replaceWithdrawalIds)
+    recordHistory()
+    patchWorkspace((prev) =>
+      updateActiveYearBudget(prev, (year) => {
+        if (input.mode === "deposit") {
+          return {
+            ...year,
+            deposits: [
+              ...(year.deposits ?? []).filter((d) => !removeDeposits.has(d.id)),
+              ...valid.map((row) => ({
+                id: crypto.randomUUID(),
+                date: input.date,
+                amount: row.amount,
+                categoryId: row.categoryId,
+                createdAt,
+                ...(batchId ? { batchId } : {}),
+                ...(note ? { note } : {}),
+              })),
+            ],
+          }
+        }
+        const kind = input.kind ?? "transfer"
+        return {
+          ...year,
+          withdrawals: [
+            ...year.withdrawals.filter((w) => !removeWithdrawals.has(w.id)),
+            ...valid.map((row) => ({
+              id: crypto.randomUUID(),
+              date: input.date,
+              amount: row.amount,
+              categoryId: row.categoryId,
+              kind,
+              createdAt,
+              ...(batchId ? { batchId } : {}),
+              ...(note ? { note } : {}),
+            })),
+          ],
+        }
+      }),
+    )
+  }
+
   function onRepayBorrow(withdrawalId: string) {
     recordHistory()
     patchWorkspace((prev) =>
@@ -1111,6 +1171,7 @@ export default function App() {
                 onWithdraw={onWithdraw}
                 onDeposit={onDeposit}
                 onUndoCashMoves={onUndoCashMoves}
+                onReplaceCashMove={onReplaceCashMove}
                 onRepayBorrow={onRepayBorrow}
                 onCategoryNoteChange={onCategoryNoteChange}
               />

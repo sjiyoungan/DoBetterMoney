@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, History, Settings, Trash2, Undo2 } from "lucide-react"
+import { ChevronDown, History, Pencil, Settings, Trash2, Undo2 } from "lucide-react"
 import {
   BorrowedMoneyCard,
   openBorrowedRows,
 } from "@/components/dashboard/BorrowedMoneyCard"
-import { CashMoveDialog } from "@/components/dashboard/CashMoveDialog"
+import {
+  CashMoveDialog,
+  type CashMoveInitialValues,
+  type CashMoveOption,
+} from "@/components/dashboard/CashMoveDialog"
 import { CategoryDrawer } from "@/components/dashboard/CategoryDrawer"
 import { TotalsSourcesEditor } from "@/components/dashboard/TotalsSourcesEditor"
 import { Button } from "@/components/ui/button"
@@ -31,6 +35,7 @@ import type {
   JiTransferLog,
   JiTransferSource,
   Withdrawal,
+  WithdrawalKind,
   YearBudget,
 } from "@/types/budget"
 
@@ -45,8 +50,11 @@ type CashMoveHistoryGroup = {
   key: string
   kind: "deposit" | "withdrawal"
   date: string
+  createdAt?: string
   sortKey: string
   total: number
+  note?: string
+  withdrawalKind?: WithdrawalKind
   undoneAt?: string
   parts: CashMovePart[]
   depositIds: string[]
@@ -89,6 +97,16 @@ type Props = {
   onUndoCashMoves: (input: {
     depositIds: string[]
     withdrawalIds: string[]
+  }) => void
+  onReplaceCashMove: (input: {
+    mode: "deposit" | "withdrawal"
+    replaceDepositIds: string[]
+    replaceWithdrawalIds: string[]
+    date: string
+    createdAt?: string
+    allocations: { categoryId: string; amount: number }[]
+    kind?: "transfer" | "borrow"
+    note?: string
   }) => void
   onRepayBorrow: (withdrawalId: string) => void
   onCategoryNoteChange: (categoryId: string, note: string) => void
@@ -133,14 +151,20 @@ function buildCashMoveHistory(
       existing.depositIds.push(...ids.depositIds)
       existing.withdrawalIds.push(...ids.withdrawalIds)
       if (row.undoneAt && !existing.undoneAt) existing.undoneAt = row.undoneAt
+      if (!existing.note && row.note) existing.note = row.note
       return
     }
+    const withdrawalKind =
+      kind === "withdrawal" && "kind" in row ? row.kind : undefined
     groups.set(key, {
       key,
       kind,
       date: row.date,
+      createdAt: row.createdAt,
       sortKey: row.createdAt ?? row.undoneAt ?? row.date,
       total: row.amount,
+      note: row.note,
+      withdrawalKind,
       undoneAt: row.undoneAt,
       parts: [part],
       depositIds: [...ids.depositIds],
@@ -183,6 +207,7 @@ export function HolderPanel({
   onWithdraw,
   onDeposit,
   onUndoCashMoves,
+  onReplaceCashMove,
   onRepayBorrow,
   onCategoryNoteChange,
 }: Props) {
@@ -193,6 +218,8 @@ export function HolderPanel({
   const [expandedCashMoveKeys, setExpandedCashMoveKeys] = useState<Set<string>>(
     new Set(),
   )
+  const [editingCashMove, setEditingCashMove] =
+    useState<CashMoveHistoryGroup | null>(null)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [depositOpen, setDepositOpen] = useState(false)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -345,6 +372,35 @@ export function HolderPanel({
       withdrawalIds: group.withdrawalIds,
     })
   }
+
+  const editCashMoveOptions = useMemo((): CashMoveOption[] => {
+    if (!editingCashMove) return depositOptions
+    if (editingCashMove.kind === "deposit") return depositOptions
+    const credit = new Map<string, number>()
+    for (const part of editingCashMove.parts) {
+      credit.set(
+        part.categoryId,
+        (credit.get(part.categoryId) ?? 0) + part.amount,
+      )
+    }
+    return accountRows.map((row) => ({
+      ...row,
+      amount: row.amount + (credit.get(row.id) ?? 0),
+    }))
+  }, [editingCashMove, depositOptions, accountRows])
+
+  const editCashMoveInitial = useMemo((): CashMoveInitialValues | null => {
+    if (!editingCashMove) return null
+    return {
+      total: editingCashMove.total,
+      allocations: editingCashMove.parts.map((part) => ({
+        categoryId: part.categoryId,
+        amount: part.amount,
+      })),
+      kind: editingCashMove.withdrawalKind,
+      note: editingCashMove.note,
+    }
+  }, [editingCashMove])
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -718,7 +774,7 @@ export function HolderPanel({
                         </span>
                         <button
                           type="button"
-                          title={undone ? "Already undone" : "Undo this move"}
+                          title={undone ? "Already undone" : "Edit this move"}
                           disabled={undone}
                           className={cn(
                             "inline-flex size-8 shrink-0 items-center justify-center rounded-md transition-colors",
@@ -726,9 +782,12 @@ export function HolderPanel({
                               ? "cursor-default text-neutral-300"
                               : "text-muted-foreground hover:bg-muted hover:text-foreground",
                           )}
-                          onClick={() => undoCashMoveGroup(group)}
+                          onClick={() => {
+                            if (undone) return
+                            setEditingCashMove(group)
+                          }}
                         >
-                          <Undo2 className="size-4" />
+                          <Pencil className="size-4" />
                         </button>
                       </div>
                       {split && expanded ? (
@@ -777,6 +836,38 @@ export function HolderPanel({
         options={depositOptions}
         capToBalance={false}
         onSubmit={onDeposit}
+      />
+
+      <CashMoveDialog
+        open={editingCashMove !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingCashMove(null)
+        }}
+        mode={editingCashMove?.kind === "withdrawal" ? "withdraw" : "deposit"}
+        options={editCashMoveOptions}
+        capToBalance={editingCashMove?.kind === "withdrawal"}
+        initialValues={editCashMoveInitial}
+        onUndo={() => {
+          if (!editingCashMove) return
+          undoCashMoveGroup(editingCashMove)
+          setEditingCashMove(null)
+        }}
+        onSubmit={(input) => {
+          if (!editingCashMove) return
+          onReplaceCashMove({
+            mode: editingCashMove.kind,
+            replaceDepositIds: editingCashMove.depositIds,
+            replaceWithdrawalIds: editingCashMove.withdrawalIds,
+            date: editingCashMove.date,
+            createdAt: editingCashMove.createdAt,
+            allocations: input.allocations ?? [
+              { categoryId: input.categoryId, amount: input.amount },
+            ],
+            kind: input.kind,
+            note: input.note,
+          })
+          setEditingCashMove(null)
+        }}
       />
 
       <CategoryDrawer

@@ -9,7 +9,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -41,6 +40,13 @@ export type CashMoveSubmit = {
   allocations?: CashMoveAllocation[]
 }
 
+export type CashMoveInitialValues = {
+  total: number
+  allocations: CashMoveAllocation[]
+  kind?: WithdrawalKind
+  note?: string
+}
+
 type AllocationDraft = {
   key: string
   categoryId: string
@@ -54,17 +60,21 @@ type Props = {
   options: CashMoveOption[]
   /** When true (withdraw), amounts cannot exceed that category's balance. */
   capToBalance?: boolean
+  /** Prefill for editing an existing move. */
+  initialValues?: CashMoveInitialValues | null
+  /** When set, dialog is an edit and shows Undo in the footer. */
+  onUndo?: () => void
   onSubmit: (input: CashMoveSubmit) => void
 }
 
 const noSpinnerClass =
   "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 
-function newDraft(categoryId = ""): AllocationDraft {
+function newDraft(categoryId = "", amount = ""): AllocationDraft {
   return {
     key: crypto.randomUUID(),
     categoryId,
-    amount: "",
+    amount,
   }
 }
 
@@ -79,8 +89,11 @@ export function CashMoveDialog({
   mode,
   options,
   capToBalance = mode === "withdraw",
+  initialValues = null,
+  onUndo,
   onSubmit,
 }: Props) {
+  const editing = Boolean(initialValues)
   const [kind, setKind] = useState<WithdrawalKind>("transfer")
   const [note, setNote] = useState("")
   const [totalAmount, setTotalAmount] = useState("")
@@ -92,12 +105,25 @@ export function CashMoveDialog({
 
   useEffect(() => {
     if (!open) return
+    setAmountError(null)
+    if (initialValues) {
+      setKind(initialValues.kind ?? "transfer")
+      setNote(initialValues.note ?? "")
+      setTotalAmount(formatAmountValue(initialValues.total))
+      setAllocations(
+        initialValues.allocations.length > 0
+          ? initialValues.allocations.map((row) =>
+              newDraft(row.categoryId, formatAmountValue(row.amount)),
+            )
+          : [newDraft()],
+      )
+      return
+    }
     setKind("transfer")
     setNote("")
     setTotalAmount("")
     setAllocations([newDraft()])
-    setAmountError(null)
-  }, [open, options])
+  }, [open, options, initialValues])
 
   const total = Number(totalAmount)
   const balanceById = useMemo(() => {
@@ -234,15 +260,17 @@ export function CashMoveDialog({
       ...(trimmed ? { note: trimmed } : {}),
     })
     onOpenChange(false)
-    setTotalAmount("")
-    setNote("")
-    setAmountError(null)
-    setAllocations([newDraft()])
   }
 
-  const title = mode === "withdraw" ? "Withdraw" : "Deposit"
+  const title = editing
+    ? mode === "withdraw"
+      ? "Edit withdraw"
+      : "Edit deposit"
+    : mode === "withdraw"
+      ? "Withdraw"
+      : "Deposit"
   const showBalance = mode === "withdraw" || options.some((o) => o.amount !== 0)
-  const allocateLabel = mode === "withdraw" ? "Take from" : "Allocate to"
+  const primaryLabel = editing ? "Save" : title
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -252,41 +280,34 @@ export function CashMoveDialog({
         </DialogHeader>
 
         <div className="grid gap-4 py-2">
-          <div className="grid gap-2">
-            <Label htmlFor={`${mode}-total`}>Amount</Label>
-            <Input
-              id={`${mode}-total`}
-              type="number"
-              min={0}
-              step="0.01"
-              inputMode="decimal"
-              placeholder="0"
-              className={noSpinnerClass}
-              value={totalAmount}
-              onChange={(e) => setTotalAmount(e.target.value)}
-            />
-          </div>
+          <Input
+            id={`${mode}-total`}
+            type="number"
+            min={0}
+            step="0.01"
+            inputMode="decimal"
+            placeholder="Enter amount"
+            aria-label="Enter amount"
+            className={noSpinnerClass}
+            value={totalAmount}
+            onChange={(e) => setTotalAmount(e.target.value)}
+          />
 
           <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label>{allocateLabel}</Label>
-              {Number.isFinite(total) && total > 0 ? (
-                <p
-                  className={cn(
-                    "text-xs tabular-nums",
-                    remaining < 0
-                      ? "text-red-600"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {Math.abs(remaining) <= 0.001
-                    ? "Fully allocated"
-                    : remaining > 0
-                      ? `${formatMoney(remaining)} left`
-                      : `${formatMoney(Math.abs(remaining))} over`}
-                </p>
-              ) : null}
-            </div>
+            {Number.isFinite(total) && total > 0 ? (
+              <p
+                className={cn(
+                  "text-xs tabular-nums",
+                  remaining < 0 ? "text-red-600" : "text-muted-foreground",
+                )}
+              >
+                {Math.abs(remaining) <= 0.001
+                  ? "Fully allocated"
+                  : remaining > 0
+                    ? `${formatMoney(remaining)} left`
+                    : `${formatMoney(Math.abs(remaining))} over`}
+              </p>
+            ) : null}
 
             <div className="grid gap-2">
               {allocations.map((row) => {
@@ -323,7 +344,8 @@ export function CashMoveDialog({
                         min={0}
                         step="0.01"
                         inputMode="decimal"
-                        placeholder="0"
+                        placeholder="Amount"
+                        aria-label="Amount"
                         className={noSpinnerClass}
                         value={row.amount}
                         onChange={(e) =>
@@ -367,67 +389,79 @@ export function CashMoveDialog({
           </div>
 
           {mode === "withdraw" ? (
-            <div className="grid gap-2">
-              <Label>Type</Label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                    kind === "transfer"
-                      ? "border-foreground bg-muted/60 text-foreground"
-                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
-                  )}
-                  onClick={() => setKind("transfer")}
-                >
-                  <span className="block font-medium">Transfer</span>
-                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                    Use savings for where it belongs
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                    kind === "borrow"
-                      ? "border-foreground bg-muted/60 text-foreground"
-                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
-                  )}
-                  onClick={() => setKind("borrow")}
-                >
-                  <span className="block font-medium">Borrow</span>
-                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                    Pull now, put back later
-                  </span>
-                </button>
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={cn(
+                  "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                  kind === "transfer"
+                    ? "border-foreground bg-muted/60 text-foreground"
+                    : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                )}
+                onClick={() => setKind("transfer")}
+              >
+                <span className="block font-medium">Transfer</span>
+                <span className="mt-0.5 block text-xs leading-snug opacity-80">
+                  Use savings for where it belongs
+                </span>
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                  kind === "borrow"
+                    ? "border-foreground bg-muted/60 text-foreground"
+                    : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                )}
+                onClick={() => setKind("borrow")}
+              >
+                <span className="block font-medium">Borrow</span>
+                <span className="mt-0.5 block text-xs leading-snug opacity-80">
+                  Pull now, put back later
+                </span>
+              </button>
             </div>
           ) : null}
 
-          <div className="grid gap-2">
-            <Label htmlFor={`${mode}-note`}>Comment</Label>
-            <Input
-              id={`${mode}-note`}
-              type="text"
-              placeholder="Optional"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
+          <Input
+            id={`${mode}-note`}
+            type="text"
+            placeholder="Comment"
+            aria-label="Comment"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
         </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-muted-foreground hover:bg-transparent hover:text-foreground"
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button type="button" disabled={!ready} onClick={submit}>
-            {title}
-          </Button>
+        <DialogFooter
+          className={cn(onUndo ? "sm:justify-between" : undefined)}
+        >
+          {onUndo ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-muted-foreground hover:bg-transparent hover:text-foreground sm:mr-auto"
+              onClick={() => {
+                onUndo()
+                onOpenChange(false)
+              }}
+            >
+              Undo
+            </Button>
+          ) : null}
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-muted-foreground hover:bg-transparent hover:text-foreground"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="button" disabled={!ready} onClick={submit}>
+              {primaryLabel}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
