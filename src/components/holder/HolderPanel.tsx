@@ -103,7 +103,6 @@ export function HolderPanel({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null,
   )
-  const [undoDraftIds, setUndoDraftIds] = useState<Set<string>>(new Set())
   const didInitSelection = useRef(false)
 
   const sources = workspace.jiTransferSources
@@ -143,10 +142,6 @@ export function HolderPanel({
       onSelectedPaycheckChange(earliestId)
     }
   }, [pendingPaychecks, selectedPaycheckId, onSelectedPaycheckChange])
-
-  useEffect(() => {
-    if (!historyOpen) setUndoDraftIds(new Set())
-  }, [historyOpen])
 
   const selectedPaycheck =
     pendingPaychecks.find((p) => p.id === selectedPaycheckId) ??
@@ -213,28 +208,13 @@ export function HolderPanel({
     [withdrawals, workspace.buckets],
   )
 
-  function toggleUndoDraft(id: string) {
-    setUndoDraftIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  function saveHistoryDraft() {
-    if (undoDraftIds.size === 0) {
-      setHistoryOpen(false)
-      return
-    }
+  function undoTransferEntry(id: string) {
+    const entry = log.find((row) => row.id === id)
+    if (!entry || entry.undoneAt) return
     const now = new Date().toISOString()
-    const next = log.map((entry) => {
-      if (!undoDraftIds.has(entry.id) || entry.undoneAt) return entry
-      return { ...entry, undoneAt: now }
-    })
-    onSaveTransferLog(next)
-    setUndoDraftIds(new Set())
-    setHistoryOpen(false)
+    onSaveTransferLog(
+      log.map((row) => (row.id === id ? { ...row, undoneAt: now } : row)),
+    )
   }
 
   return (
@@ -477,8 +457,7 @@ export function HolderPanel({
             ) : (
               <ul className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-6">
                 {historyRows.map((entry) => {
-                  const markedUndo =
-                    Boolean(entry.undoneAt) || undoDraftIds.has(entry.id)
+                  const undone = Boolean(entry.undoneAt)
                   return (
                     <li key={entry.id} className="text-sm">
                       <div className="flex items-center gap-3">
@@ -488,7 +467,7 @@ export function HolderPanel({
                         <span
                           className={cn(
                             "w-20 shrink-0 text-right tabular-nums",
-                            markedUndo
+                            undone
                               ? "text-muted-foreground line-through"
                               : "text-foreground",
                           )}
@@ -498,25 +477,18 @@ export function HolderPanel({
                         <button
                           type="button"
                           title={
-                            entry.undoneAt
+                            undone
                               ? "Already undone"
-                              : markedUndo
-                                ? "Keep this confirmation"
-                                : "Undo this confirmation"
+                              : "Undo this confirmation"
                           }
-                          disabled={Boolean(entry.undoneAt)}
+                          disabled={undone}
                           className={cn(
                             "inline-flex size-8 shrink-0 items-center justify-center rounded-md transition-colors",
-                            entry.undoneAt
+                            undone
                               ? "cursor-default text-neutral-300"
-                              : markedUndo
-                                ? "bg-neutral-100 text-foreground"
-                                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
                           )}
-                          onClick={() => {
-                            if (entry.undoneAt) return
-                            toggleUndoDraft(entry.id)
-                          }}
+                          onClick={() => undoTransferEntry(entry.id)}
                         >
                           <Undo2 className="size-4" />
                         </button>
@@ -525,30 +497,12 @@ export function HolderPanel({
                         <p className="mt-1 text-xs text-muted-foreground">
                           Undone {formatPayDate(entry.undoneAt.slice(0, 10))}
                         </p>
-                      ) : undoDraftIds.has(entry.id) ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Will undo on save
-                        </p>
                       ) : null}
                     </li>
                   )
                 })}
               </ul>
             )}
-          </div>
-
-          <div className="flex items-center justify-end gap-3 border-t bg-muted/50 px-8 py-4">
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-muted-foreground hover:bg-transparent hover:text-foreground"
-              onClick={() => setHistoryOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="button" onClick={saveHistoryDraft}>
-              Save
-            </Button>
           </div>
         </SheetContent>
       </Sheet>
