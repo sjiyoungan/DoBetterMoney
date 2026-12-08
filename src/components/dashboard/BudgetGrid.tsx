@@ -42,6 +42,7 @@ import type {
   Bucket,
   Category,
   Deposit,
+  JiTransferLog,
   Paycheck,
   Withdrawal,
 } from "@/types/budget"
@@ -82,6 +83,7 @@ type Props = {
   doneKeys: Set<string>
   withdrawals?: Withdrawal[]
   deposits?: Deposit[]
+  transferLog?: JiTransferLog[]
   onToggleDone: (key: string) => void
   onAmountChange: (categoryId: string, date: string, value: string) => void
   onAmountApplyToFuture: (
@@ -310,6 +312,7 @@ export function BudgetGrid({
   doneKeys,
   withdrawals = [],
   deposits = [],
+  transferLog = [],
   onToggleDone,
   onAmountChange,
   onAmountApplyToFuture,
@@ -1318,6 +1321,7 @@ export function BudgetGrid({
                                     doneKeys,
                                     withdrawals,
                                     deposits,
+                                    transferLog,
                                   )}
                                   planned={savingsPlannedForCategory(
                                     category,
@@ -1333,6 +1337,7 @@ export function BudgetGrid({
                                     withdrawals,
                                     today,
                                     deposits,
+                                    transferLog,
                                   )}
                                 />
                               ) : null}
@@ -2012,6 +2017,7 @@ export function BudgetGrid({
         doneKeys={doneKeys}
         withdrawals={withdrawals}
         deposits={deposits}
+        transferLog={transferLog}
         onCategoryNoteChange={onCategoryNoteChange}
       />
     </div>

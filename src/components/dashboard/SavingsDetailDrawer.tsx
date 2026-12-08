@@ -18,6 +18,7 @@ import type {
   Bucket,
   Category,
   Deposit,
+  JiTransferLog,
   Paycheck,
   Withdrawal,
 } from "@/types/budget"
@@ -32,6 +33,7 @@ type Props = {
   doneKeys: Set<string>
   withdrawals?: Withdrawal[]
   deposits?: Deposit[]
+  transferLog?: JiTransferLog[]
 }
 
 type HistoryItem = {
@@ -96,6 +98,7 @@ export function SavingsDetailDrawer({
   doneKeys,
   withdrawals = [],
   deposits = [],
+  transferLog = [],
 }: Props) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null,
@@ -118,8 +121,9 @@ export function SavingsDetailDrawer({
       doneKeys,
       withdrawals,
       deposits,
+      transferLog,
     )
-  }, [selected, paychecks, doneKeys, withdrawals, deposits])
+  }, [selected, paychecks, doneKeys, withdrawals, deposits, transferLog])
 
   const historyItems = useMemo((): HistoryItem[] => {
     if (!selected) return []

@@ -1334,6 +1334,8 @@ export default function App() {
                 doneKeys={doneKeys}
                 withdrawals={yearBudget.withdrawals}
                 deposits={yearBudget.deposits ?? []}
+                transferLog={yearBudget.jiTransferLog ?? []}
+                accountSources={yearBudget.jiAccountSources}
                 onRepayBorrow={onRepayBorrow}
               />
             </div>
@@ -1343,6 +1345,7 @@ export default function App() {
               doneKeys={doneKeys}
               withdrawals={yearBudget.withdrawals}
               deposits={yearBudget.deposits ?? []}
+              transferLog={yearBudget.jiTransferLog ?? []}
               onToggleDone={toggleDone}
               onAmountChange={onAmountChange}
               onAmountApplyToFuture={onAmountApplyToFuture}

@@ -283,6 +283,7 @@ function endingSavingsBalance(slice: YearBudget, cat: Category): number {
     doneKeySet(slice),
     slice.withdrawals ?? [],
     slice.deposits ?? [],
+    slice.jiTransferLog ?? [],
   )
 }
 

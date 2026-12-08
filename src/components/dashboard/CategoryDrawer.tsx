@@ -24,6 +24,7 @@ import type {
   Bucket,
   Category,
   Deposit,
+  JiTransferLog,
   Paycheck,
   Withdrawal,
 } from "@/types/budget"
@@ -37,6 +38,7 @@ type Props = {
   doneKeys: Set<string>
   withdrawals?: Withdrawal[]
   deposits?: Deposit[]
+  transferLog?: JiTransferLog[]
   onCategoryNoteChange: (categoryId: string, note: string) => void
 }
 
@@ -137,6 +139,7 @@ export function CategoryDrawer({
   doneKeys,
   withdrawals = [],
   deposits = [],
+  transferLog = [],
   onCategoryNoteChange,
 }: Props) {
   const [plannedExpanded, setPlannedExpanded] = useState(false)
@@ -322,6 +325,7 @@ export function CategoryDrawer({
                       doneKeys,
                       withdrawals,
                       deposits,
+                      transferLog,
                     ),
                   )}
                 </dd>
@@ -337,6 +341,7 @@ export function CategoryDrawer({
                       withdrawals,
                       today,
                       deposits,
+                      transferLog,
                     ),
                   )}
                 </dd>

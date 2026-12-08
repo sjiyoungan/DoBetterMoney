@@ -1,14 +1,24 @@
 import { useMemo, useState } from "react"
 import {
   computeComposition,
-  savingsAllocatedByBucket,
-  totalSavingsAllocated,
   type CompositionPeriod,
   type CompositionSegment,
+  type SavingsBucketTotal,
 } from "@/lib/budget-summary"
+import {
+  accountCategoryBalances,
+  accountTotalBalance,
+} from "@/lib/ji-transfer"
 import { formatMoney } from "@/lib/format"
 import { blushHoverClass, cn } from "@/lib/utils"
-import type { Bucket, Deposit, Paycheck, Withdrawal } from "@/types/budget"
+import type {
+  Bucket,
+  Deposit,
+  JiTransferLog,
+  JiTransferSource,
+  Paycheck,
+  Withdrawal,
+} from "@/types/budget"
 import { CaretDownIcon } from "@/components/ui/caret-down"
 import {
   DropdownMenu,
@@ -34,7 +44,35 @@ type Props = {
   doneKeys: Set<string>
   withdrawals?: Withdrawal[]
   deposits?: Deposit[]
+  transferLog?: JiTransferLog[]
+  accountSources?: JiTransferSource[]
   onRepayBorrow?: (withdrawalIds: string[] | string) => void
+}
+
+function savingsByBucketFromAccount(
+  buckets: Bucket[],
+  accountRows: { id: string; name: string; amount: number }[],
+): SavingsBucketTotal[] {
+  const amountById = new Map(accountRows.map((row) => [row.id, row.amount]))
+  return buckets
+    .filter((bucket) => bucket.kind === "savings")
+    .map((bucket) => {
+      const categories = bucket.categories
+        .filter((cat) => !cat.hidden && amountById.has(cat.id))
+        .map((cat) => ({
+          categoryId: cat.id,
+          categoryName: cat.name,
+          amount: amountById.get(cat.id) ?? 0,
+          goal: cat.goal,
+        }))
+      return {
+        bucketId: bucket.id,
+        bucketName: bucket.name,
+        amount: categories.reduce((sum, cat) => sum + cat.amount, 0),
+        categories,
+      }
+    })
+    .filter((bucket) => bucket.categories.length > 0)
 }
 
 export function BudgetSummaryCards({
@@ -44,6 +82,8 @@ export function BudgetSummaryCards({
   doneKeys,
   withdrawals = [],
   deposits = [],
+  transferLog = [],
+  accountSources,
   onRepayBorrow,
 }: Props) {
   const [savingsOpen, setSavingsOpen] = useState(false)
@@ -54,28 +94,33 @@ export function BudgetSummaryCards({
     [withdrawals, buckets],
   )
 
-  const totalSavings = useMemo(
+  const accountRows = useMemo(
     () =>
-      totalSavingsAllocated(
+      accountCategoryBalances(
         buckets,
-        paychecks,
-        doneKeys,
+        transferLog,
         withdrawals,
+        accountSources,
         deposits,
       ),
-    [buckets, paychecks, doneKeys, withdrawals, deposits],
+    [buckets, transferLog, withdrawals, accountSources, deposits],
+  )
+
+  const totalSavings = useMemo(
+    () =>
+      accountTotalBalance(
+        buckets,
+        transferLog,
+        withdrawals,
+        accountSources,
+        deposits,
+      ),
+    [buckets, transferLog, withdrawals, accountSources, deposits],
   )
 
   const savingsByBucket = useMemo(
-    () =>
-      savingsAllocatedByBucket(
-        buckets,
-        paychecks,
-        doneKeys,
-        withdrawals,
-        deposits,
-      ),
-    [buckets, paychecks, doneKeys, withdrawals, deposits],
+    () => savingsByBucketFromAccount(buckets, accountRows),
+    [buckets, accountRows],
   )
 
   const { total, segments } = useMemo(
@@ -114,6 +159,7 @@ export function BudgetSummaryCards({
         doneKeys={doneKeys}
         withdrawals={withdrawals}
         deposits={deposits}
+        transferLog={transferLog}
       />
 
       <div className="relative flex h-auto min-h-full w-fit shrink-0 flex-col rounded-[8px] border border-neutral-500 bg-white p-4">

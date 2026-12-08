@@ -2,6 +2,7 @@ import type {
   Bucket,
   Category,
   Deposit,
+  JiTransferLog,
   Paycheck,
   Withdrawal,
 } from "@/types/budget"
@@ -87,8 +88,8 @@ export function paybackRemaining(
 }
 
 /**
- * Money actually in this savings category from Liz's view:
- * carry-over + checked allocations − withdrawals + deposits.
+ * Money actually in this savings category — same basis as Ji Account balance:
+ * carry-over + Ji Done confirmations (or Liz checks if no log passed) − withdrawals + deposits.
  */
 export function savingsActualForCategory(
   cat: Category,
@@ -96,11 +97,21 @@ export function savingsActualForCategory(
   doneKeys: ReadonlySet<string>,
   withdrawals: readonly Withdrawal[] = [],
   deposits: readonly Deposit[] = [],
+  /** When provided (including `[]`), inflow comes from Ji Done confirmations. */
+  transferLog?: JiTransferLog[] | null,
 ): number {
-  let checked = 0
-  for (const p of paychecks) {
-    if (!doneKeys.has(allocationKey(cat.id, p.id))) continue
-    checked += allocationAt(cat, p.date)
+  let inflow = 0
+  if (transferLog !== undefined && transferLog !== null) {
+    for (const entry of transferLog) {
+      if (entry.undoneAt) continue
+      if (!entry.categoryIds.includes(cat.id)) continue
+      inflow += allocationAt(cat, entry.paycheckDate)
+    }
+  } else {
+    for (const p of paychecks) {
+      if (!doneKeys.has(allocationKey(cat.id, p.id))) continue
+      inflow += allocationAt(cat, p.date)
+    }
   }
   const withdrawn = withdrawals
     .filter((w) => w.categoryId === cat.id && !w.undoneAt)
@@ -108,7 +119,7 @@ export function savingsActualForCategory(
   const deposited = deposits
     .filter((d) => d.categoryId === cat.id && !d.undoneAt)
     .reduce((sum, d) => sum + d.amount, 0)
-  return carryOverAt(cat) + checked - withdrawn + deposited
+  return carryOverAt(cat) + inflow - withdrawn + deposited
 }
 
 /**
@@ -141,6 +152,7 @@ export function savingsRemainingToGoal(
   withdrawals: readonly Withdrawal[] = [],
   today: string,
   deposits: readonly Deposit[] = [],
+  transferLog?: JiTransferLog[] | null,
 ): number | undefined {
   if (cat.goal === undefined) return undefined
   const actual = savingsActualForCategory(
@@ -149,6 +161,7 @@ export function savingsRemainingToGoal(
     doneKeys,
     withdrawals,
     deposits,
+    transferLog,
   )
   const planned = savingsPlannedForCategory(cat, paychecks, doneKeys, today)
   return cat.goal - actual - planned
@@ -169,7 +182,7 @@ export type SavingsBucketTotal = {
 }
 
 /**
- * Per-bucket savings actuals (carry-over + checked allocations − withdrawals + deposits).
+ * Per-bucket savings actuals (same basis as Ji Account balance when transferLog is passed).
  * Only `kind === "savings"` buckets; hidden categories excluded.
  */
 export function savingsAllocatedByBucket(
@@ -178,6 +191,7 @@ export function savingsAllocatedByBucket(
   doneKeys: ReadonlySet<string>,
   withdrawals: readonly Withdrawal[] = [],
   deposits: readonly Deposit[] = [],
+  transferLog?: JiTransferLog[] | null,
 ): SavingsBucketTotal[] {
   return buckets
     .filter((bucket) => bucket.kind === "savings")
@@ -193,6 +207,7 @@ export function savingsAllocatedByBucket(
             doneKeys,
             withdrawals,
             deposits,
+            transferLog,
           ),
           goal: cat.goal,
         }))
@@ -207,8 +222,7 @@ export function savingsAllocatedByBucket(
 }
 
 /**
- * Total money actually in savings accounts for the active year:
- * Σ (carry-over + checked-off allocations − withdrawals + deposits) across visible savings.
+ * Total money in savings — matches Ji Account balance when `transferLog` is passed.
  */
 export function totalSavingsAllocated(
   buckets: Bucket[],
@@ -216,6 +230,7 @@ export function totalSavingsAllocated(
   doneKeys: ReadonlySet<string>,
   withdrawals: readonly Withdrawal[] = [],
   deposits: readonly Deposit[] = [],
+  transferLog?: JiTransferLog[] | null,
 ): number {
   return savingsAllocatedByBucket(
     buckets,
@@ -223,6 +238,7 @@ export function totalSavingsAllocated(
     doneKeys,
     withdrawals,
     deposits,
+    transferLog,
   ).reduce((sum, row) => sum + row.amount, 0)
 }
 

@@ -208,6 +208,7 @@ export function accountCategoryBalances(
 
   const withdrawnByCategory = new Map<string, number>()
   for (const w of withdrawals) {
+    if ("undoneAt" in w && (w as { undoneAt?: string }).undoneAt) continue
     withdrawnByCategory.set(
       w.categoryId,
       (withdrawnByCategory.get(w.categoryId) ?? 0) + w.amount,
@@ -216,6 +217,7 @@ export function accountCategoryBalances(
 
   const depositedByCategory = new Map<string, number>()
   for (const d of deposits) {
+    if ("undoneAt" in d && (d as { undoneAt?: string }).undoneAt) continue
     depositedByCategory.set(
       d.categoryId,
       (depositedByCategory.get(d.categoryId) ?? 0) + d.amount,

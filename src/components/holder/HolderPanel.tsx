@@ -964,6 +964,7 @@ export function HolderPanel({
         doneKeys={doneKeys}
         withdrawals={withdrawals}
         deposits={deposits}
+        transferLog={log}
         onCategoryNoteChange={onCategoryNoteChange}
       />
     </div>
