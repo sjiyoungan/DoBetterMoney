@@ -959,21 +959,37 @@ export default function App() {
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => {
         const deposits = year.deposits ?? []
-        const repayLinks = deposits
+        // Undoing a payback deposit reopens its borrow.
+        const reopenFromDeposits = deposits
           .filter((d) => depositIds.has(d.id) && d.repayWithdrawalId)
           .map((d) => d.repayWithdrawalId!)
-        const reopenBorrowIds = new Set(repayLinks)
-        const linkedRepayDepositIds = new Set(
-          deposits
-            .filter(
-              (d) =>
-                d.repayWithdrawalId &&
-                withdrawalIds.has(d.repayWithdrawalId) &&
-                !d.undoneAt,
-            )
-            .map((d) => d.id),
-        )
+        // Undoing a paid-back borrow undoes the check only (not the borrow).
+        const repaidBorrowIds = year.withdrawals
+          .filter(
+            (w) =>
+              withdrawalIds.has(w.id) &&
+              w.kind === "borrow" &&
+              Boolean(w.repaidAt) &&
+              !w.undoneAt,
+          )
+          .map((w) => w.id)
+        const reopenBorrowIds = new Set([
+          ...reopenFromDeposits,
+          ...repaidBorrowIds,
+        ])
+        const linkedRepayDepositIds = deposits
+          .filter(
+            (d) =>
+              d.repayWithdrawalId &&
+              reopenBorrowIds.has(d.repayWithdrawalId) &&
+              !d.undoneAt,
+          )
+          .map((d) => d.id)
         const allDepositIds = new Set([...depositIds, ...linkedRepayDepositIds])
+        // Only mark withdrawals undone when they are not paid-back borrows.
+        const undoWithdrawalIds = new Set(
+          [...withdrawalIds].filter((id) => !reopenBorrowIds.has(id)),
+        )
         return {
           ...year,
           deposits: deposits.map((d) =>
@@ -982,12 +998,18 @@ export default function App() {
               : d,
           ),
           withdrawals: year.withdrawals.map((w) => {
-            if (withdrawalIds.has(w.id) && !w.undoneAt) {
-              return { ...w, undoneAt: now }
-            }
-            if (reopenBorrowIds.has(w.id) && w.repaidAt) {
-              const { repaidAt: _r, repaidDepositId: _d, ...rest } = w
+            if (reopenBorrowIds.has(w.id)) {
+              // Undo the check: open borrow again (never mark the borrow undone).
+              const {
+                repaidAt: _r,
+                repaidDepositId: _d,
+                undoneAt: _u,
+                ...rest
+              } = w
               return rest
+            }
+            if (undoWithdrawalIds.has(w.id) && !w.undoneAt) {
+              return { ...w, undoneAt: now }
             }
             return w
           }),
