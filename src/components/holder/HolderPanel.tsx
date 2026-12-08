@@ -161,6 +161,8 @@ function buildCashMoveHistory(
       existing.total += row.amount
       existing.depositIds.push(...ids.depositIds)
       existing.withdrawalIds.push(...ids.withdrawalIds)
+      // Prefer the latest business date in the batch (edits rewrite all parts).
+      if (row.date && row.date > existing.date) existing.date = row.date
       if (row.undoneAt && !existing.undoneAt) existing.undoneAt = row.undoneAt
       if (!existing.note && row.note) existing.note = row.note
       if (
@@ -195,7 +197,8 @@ function buildCashMoveHistory(
       kind,
       date: row.date,
       createdAt: row.createdAt,
-      sortKey: row.createdAt ?? row.undoneAt ?? row.date,
+      // Sort by the money date first; createdAt only breaks ties.
+      sortKey: `${row.date}\0${row.createdAt ?? row.undoneAt ?? ""}`,
       total: row.amount,
       note: row.note,
       withdrawalKind,
@@ -215,7 +218,13 @@ function buildCashMoveHistory(
     upsert("withdrawal", w, { depositIds: [], withdrawalIds: [w.id] })
   }
 
-  return [...groups.values()].sort((a, b) => b.sortKey.localeCompare(a.sortKey))
+  return [...groups.values()].sort((a, b) => {
+    const byDate = b.date.localeCompare(a.date)
+    if (byDate !== 0) return byDate
+    const aTie = a.createdAt ?? a.undoneAt ?? a.sortKey
+    const bTie = b.createdAt ?? b.undoneAt ?? b.sortKey
+    return bTie.localeCompare(aTie)
+  })
 }
 
 function findCategory(
