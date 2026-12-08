@@ -88,6 +88,7 @@ type Props = {
   onWithdraw: (input: {
     categoryId: string
     amount: number
+    date?: string
     kind?: "transfer" | "borrow"
     note?: string
     allocations?: { categoryId: string; amount: number }[]
@@ -95,6 +96,7 @@ type Props = {
   onDeposit: (input: {
     categoryId: string
     amount: number
+    date?: string
     note?: string
     allocations?: { categoryId: string; amount: number }[]
   }) => void
@@ -446,6 +448,7 @@ export function HolderPanel({
     if (!editingCashMove) return null
     return {
       total: editingCashMove.total,
+      date: editingCashMove.date,
       allocations: editingCashMove.parts.map((part) => ({
         categoryId: part.categoryId,
         amount: part.amount,
@@ -928,7 +931,7 @@ export function HolderPanel({
             mode: editingCashMove.kind,
             replaceDepositIds: editingCashMove.depositIds,
             replaceWithdrawalIds: editingCashMove.withdrawalIds,
-            date: editingCashMove.date,
+            date: input.date || editingCashMove.date,
             createdAt: editingCashMove.createdAt,
             allocations: input.allocations ?? [
               { categoryId: input.categoryId, amount: input.amount },

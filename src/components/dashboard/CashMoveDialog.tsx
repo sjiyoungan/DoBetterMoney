@@ -34,6 +34,8 @@ export type CashMoveAllocation = {
 export type CashMoveSubmit = {
   categoryId: string
   amount: number
+  /** ISO date (YYYY-MM-DD) for when the money actually moved. */
+  date: string
   kind?: WithdrawalKind
   note?: string
   /** One ledger entry per allocation when splitting a total. */
@@ -45,9 +47,14 @@ export type CashMoveSubmit = {
 export type CashMoveInitialValues = {
   total: number
   allocations: CashMoveAllocation[]
+  date?: string
   kind?: WithdrawalKind
   note?: string
   paidBack?: boolean
+}
+
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10)
 }
 
 type AllocationDraft = {
@@ -103,6 +110,7 @@ export function CashMoveDialog({
   const [kind, setKind] = useState<WithdrawalKind>("transfer")
   const [note, setNote] = useState("")
   const [paidBack, setPaidBack] = useState(false)
+  const [date, setDate] = useState(todayIsoDate)
   const [totalAmount, setTotalAmount] = useState("")
   const [allocations, setAllocations] = useState<AllocationDraft[]>([newDraft()])
   const [allocationDirty, setAllocationDirty] = useState(false)
@@ -119,6 +127,7 @@ export function CashMoveDialog({
       setKind(initialValues.kind ?? "transfer")
       setNote(initialValues.note ?? "")
       setPaidBack(Boolean(initialValues.paidBack))
+      setDate(initialValues.date || todayIsoDate())
       setTotalAmount(formatAmountValue(initialValues.total))
       setAllocations(
         initialValues.allocations.length > 0
@@ -132,6 +141,7 @@ export function CashMoveDialog({
     setKind("transfer")
     setNote("")
     setPaidBack(false)
+    setDate(todayIsoDate())
     setTotalAmount("")
     setAllocations([newDraft()])
   }, [open, options, initialValues])
@@ -166,6 +176,7 @@ export function CashMoveDialog({
   )
 
   const ready =
+    Boolean(date) &&
     Number.isFinite(total) &&
     total > 0 &&
     parsedAllocations.length > 0 &&
@@ -269,6 +280,7 @@ export function CashMoveDialog({
     onSubmit({
       categoryId: first.categoryId,
       amount: first.amount,
+      date,
       allocations: parsedAllocations,
       ...(mode === "withdraw" ? { kind } : {}),
       ...(mode === "withdraw" && kind === "borrow" && editing
@@ -324,6 +336,14 @@ export function CashMoveDialog({
         </DialogHeader>
 
         <div className="grid gap-4 py-2">
+          <Input
+            id={`${mode}-date`}
+            type="date"
+            aria-label="Date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+
           <div
             className={cn(
               "grid items-center gap-2",

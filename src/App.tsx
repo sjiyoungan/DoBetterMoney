@@ -869,6 +869,7 @@ export default function App() {
   function onWithdraw(input: {
     categoryId: string
     amount: number
+    date?: string
     kind?: "transfer" | "borrow"
     note?: string
     allocations?: { categoryId: string; amount: number }[]
@@ -884,7 +885,7 @@ export default function App() {
     const note = input.note?.trim()
     const kind = input.kind ?? "transfer"
     const createdAt = new Date().toISOString()
-    const today = createdAt.slice(0, 10)
+    const date = input.date || createdAt.slice(0, 10)
     const batchId = valid.length > 1 ? crypto.randomUUID() : undefined
     recordHistory()
     patchWorkspace((prev) =>
@@ -894,7 +895,7 @@ export default function App() {
           ...year.withdrawals,
           ...valid.map((row) => ({
             id: crypto.randomUUID(),
-            date: today,
+            date,
             amount: row.amount,
             categoryId: row.categoryId,
             kind,
@@ -910,6 +911,7 @@ export default function App() {
   function onDeposit(input: {
     categoryId: string
     amount: number
+    date?: string
     note?: string
     allocations?: { categoryId: string; amount: number }[]
   }) {
@@ -923,7 +925,7 @@ export default function App() {
     if (valid.length === 0) return
     const note = input.note?.trim()
     const createdAt = new Date().toISOString()
-    const today = createdAt.slice(0, 10)
+    const date = input.date || createdAt.slice(0, 10)
     const batchId = valid.length > 1 ? crypto.randomUUID() : undefined
     recordHistory()
     patchWorkspace((prev) =>
@@ -933,7 +935,7 @@ export default function App() {
           ...(year.deposits ?? []),
           ...valid.map((row) => ({
             id: crypto.randomUUID(),
-            date: today,
+            date,
             amount: row.amount,
             categoryId: row.categoryId,
             createdAt,
