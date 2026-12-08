@@ -121,6 +121,12 @@ export type Withdrawal = {
    */
   kind?: WithdrawalKind
   note?: string
+  /** Shared across rows from one multi-category Withdraw submit. */
+  batchId?: string
+  /** When the move was recorded (ISO datetime); used to sort history. */
+  createdAt?: string
+  /** When this move was undone (ISO datetime); stays in history, ignored in balances. */
+  undoneAt?: string
   /** When a borrow was marked paid back (ISO date). */
   repaidAt?: string
   /** Deposit created when this borrow was repaid. */
@@ -134,6 +140,12 @@ export type Deposit = {
   amount: number
   categoryId: string
   note?: string
+  /** Shared across rows from one multi-category Deposit submit. */
+  batchId?: string
+  /** When the move was recorded (ISO datetime); used to sort history. */
+  createdAt?: string
+  /** When this move was undone (ISO datetime); stays in history, ignored in balances. */
+  undoneAt?: string
   /** Withdrawal this deposit closed, when created via Borrowed → check. */
   repayWithdrawalId?: string
 }

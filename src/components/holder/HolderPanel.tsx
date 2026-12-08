@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Settings, Trash2, Undo2 } from "lucide-react"
+import { ChevronDown, History, Settings, Trash2, Undo2 } from "lucide-react"
 import {
   BorrowedMoneyCard,
   openBorrowedRows,
@@ -27,10 +27,31 @@ import { blushHoverClass, cn } from "@/lib/utils"
 import type {
   Bucket,
   Category,
+  Deposit,
   JiTransferLog,
   JiTransferSource,
+  Withdrawal,
   YearBudget,
 } from "@/types/budget"
+
+type CashMovePart = {
+  id: string
+  categoryId: string
+  categoryName: string
+  amount: number
+}
+
+type CashMoveHistoryGroup = {
+  key: string
+  kind: "deposit" | "withdrawal"
+  date: string
+  sortKey: string
+  total: number
+  undoneAt?: string
+  parts: CashMovePart[]
+  depositIds: string[]
+  withdrawalIds: string[]
+}
 
 type Props = {
   workspace: YearBudget
@@ -65,8 +86,77 @@ type Props = {
     note?: string
     allocations?: { categoryId: string; amount: number }[]
   }) => void
+  onUndoCashMoves: (input: {
+    depositIds: string[]
+    withdrawalIds: string[]
+  }) => void
   onRepayBorrow: (withdrawalId: string) => void
   onCategoryNoteChange: (categoryId: string, note: string) => void
+}
+
+function categoryNameById(buckets: Bucket[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const bucket of buckets) {
+    for (const category of bucket.categories) {
+      map.set(category.id, category.name)
+    }
+  }
+  return map
+}
+
+function buildCashMoveHistory(
+  deposits: Deposit[],
+  withdrawals: Withdrawal[],
+  buckets: Bucket[],
+): CashMoveHistoryGroup[] {
+  const names = categoryNameById(buckets)
+  const groups = new Map<string, CashMoveHistoryGroup>()
+
+  function upsert(
+    kind: "deposit" | "withdrawal",
+    row: Deposit | Withdrawal,
+    ids: { depositIds: string[]; withdrawalIds: string[] },
+  ) {
+    const key = row.batchId
+      ? `${kind}:${row.batchId}`
+      : `${kind}:${row.id}`
+    const existing = groups.get(key)
+    const part: CashMovePart = {
+      id: row.id,
+      categoryId: row.categoryId,
+      categoryName: names.get(row.categoryId) ?? "Savings",
+      amount: row.amount,
+    }
+    if (existing) {
+      existing.parts.push(part)
+      existing.total += row.amount
+      existing.depositIds.push(...ids.depositIds)
+      existing.withdrawalIds.push(...ids.withdrawalIds)
+      if (row.undoneAt && !existing.undoneAt) existing.undoneAt = row.undoneAt
+      return
+    }
+    groups.set(key, {
+      key,
+      kind,
+      date: row.date,
+      sortKey: row.createdAt ?? row.undoneAt ?? row.date,
+      total: row.amount,
+      undoneAt: row.undoneAt,
+      parts: [part],
+      depositIds: [...ids.depositIds],
+      withdrawalIds: [...ids.withdrawalIds],
+    })
+  }
+
+  for (const d of deposits) {
+    if (d.repayWithdrawalId) continue
+    upsert("deposit", d, { depositIds: [d.id], withdrawalIds: [] })
+  }
+  for (const w of withdrawals) {
+    upsert("withdrawal", w, { depositIds: [], withdrawalIds: [w.id] })
+  }
+
+  return [...groups.values()].sort((a, b) => b.sortKey.localeCompare(a.sortKey))
 }
 
 function findCategory(
@@ -92,12 +182,17 @@ export function HolderPanel({
   onSkipTransferRow,
   onWithdraw,
   onDeposit,
+  onUndoCashMoves,
   onRepayBorrow,
   onCategoryNoteChange,
 }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [cashMoveHistoryOpen, setCashMoveHistoryOpen] = useState(false)
+  const [expandedCashMoveKeys, setExpandedCashMoveKeys] = useState<Set<string>>(
+    new Set(),
+  )
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [depositOpen, setDepositOpen] = useState(false)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -111,6 +206,14 @@ export function HolderPanel({
   const skips = workspace.jiTransferSkips ?? []
   const withdrawals = workspace.withdrawals ?? []
   const deposits = workspace.deposits ?? []
+  const activeWithdrawals = useMemo(
+    () => withdrawals.filter((w) => !w.undoneAt),
+    [withdrawals],
+  )
+  const activeDeposits = useMemo(
+    () => deposits.filter((d) => !d.undoneAt),
+    [deposits],
+  )
 
   const pendingPaychecks = useMemo(
     () =>
@@ -174,11 +277,11 @@ export function HolderPanel({
       accountCategoryBalances(
         workspace.buckets,
         log,
-        withdrawals,
+        activeWithdrawals,
         accountSources,
-        deposits,
+        activeDeposits,
       ),
-    [workspace.buckets, log, withdrawals, accountSources, deposits],
+    [workspace.buckets, log, activeWithdrawals, accountSources, activeDeposits],
   )
 
   const accountTotal = useMemo(
@@ -186,11 +289,11 @@ export function HolderPanel({
       accountTotalBalance(
         workspace.buckets,
         log,
-        withdrawals,
+        activeWithdrawals,
         accountSources,
-        deposits,
+        activeDeposits,
       ),
-    [workspace.buckets, log, withdrawals, accountSources, deposits],
+    [workspace.buckets, log, activeWithdrawals, accountSources, activeDeposits],
   )
 
   const jiSourceBuckets = sourceBucketsForJi(workspace.buckets)
@@ -204,9 +307,18 @@ export function HolderPanel({
   const depositOptions = accountRows
 
   const borrowedRows = useMemo(
-    () => openBorrowedRows(withdrawals, workspace.buckets),
-    [withdrawals, workspace.buckets],
+    () => openBorrowedRows(activeWithdrawals, workspace.buckets),
+    [activeWithdrawals, workspace.buckets],
   )
+
+  const cashMoveHistory = useMemo(
+    () => buildCashMoveHistory(deposits, withdrawals, workspace.buckets),
+    [deposits, withdrawals, workspace.buckets],
+  )
+
+  useEffect(() => {
+    if (!cashMoveHistoryOpen) setExpandedCashMoveKeys(new Set())
+  }, [cashMoveHistoryOpen])
 
   function undoTransferEntry(id: string) {
     const entry = log.find((row) => row.id === id)
@@ -215,6 +327,23 @@ export function HolderPanel({
     onSaveTransferLog(
       log.map((row) => (row.id === id ? { ...row, undoneAt: now } : row)),
     )
+  }
+
+  function toggleCashMoveExpand(key: string) {
+    setExpandedCashMoveKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  function undoCashMoveGroup(group: CashMoveHistoryGroup) {
+    if (group.undoneAt) return
+    onUndoCashMoves({
+      depositIds: group.depositIds,
+      withdrawalIds: group.withdrawalIds,
+    })
   }
 
   return (
@@ -226,14 +355,24 @@ export function HolderPanel({
             <h2 className="text-base font-semibold text-foreground">
               Transfer
             </h2>
-            <button
-              type="button"
-              title="Choose groups and categories"
-              className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings className="size-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="Transfer history"
+                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History className="size-4" />
+              </button>
+              <button
+                type="button"
+                title="Choose groups and categories"
+                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings className="size-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -335,7 +474,7 @@ export function HolderPanel({
         variant="section"
         rows={borrowedRows}
         onRepay={onRepayBorrow}
-        onOpenHistory={() => setHistoryOpen(true)}
+        onOpenHistory={() => setCashMoveHistoryOpen(true)}
       />
       </div>
 
@@ -496,6 +635,122 @@ export function HolderPanel({
                       {entry.undoneAt ? (
                         <p className="mt-1 text-xs text-muted-foreground">
                           Undone {formatPayDate(entry.undoneAt.slice(0, 10))}
+                        </p>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={cashMoveHistoryOpen} onOpenChange={setCashMoveHistoryOpen}>
+        <SheetContent className="flex flex-col overflow-hidden p-0">
+          <div className="flex min-h-0 flex-1 flex-col p-8 pb-0">
+            <SheetHeader className="mb-6">
+              <SheetTitle>Deposit & withdraw history</SheetTitle>
+            </SheetHeader>
+
+            {cashMoveHistory.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Deposits and withdrawals will show up here.
+              </p>
+            ) : (
+              <ul className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-6">
+                {cashMoveHistory.map((group) => {
+                  const undone = Boolean(group.undoneAt)
+                  const split = group.parts.length > 1
+                  const expanded = expandedCashMoveKeys.has(group.key)
+                  const categoryLabel = split
+                    ? "Split"
+                    : (group.parts[0]?.categoryName ?? "Savings")
+                  return (
+                    <li key={group.key} className="text-sm">
+                      <div className="flex items-center gap-3">
+                        <span className="w-[4.5rem] shrink-0 tabular-nums text-foreground">
+                          {formatPayDate(group.date)}
+                        </span>
+                        {split ? (
+                          <button
+                            type="button"
+                            className={cn(
+                              "flex min-w-0 flex-1 items-center gap-1 text-left transition-colors",
+                              undone
+                                ? "text-muted-foreground"
+                                : "text-foreground hover:text-foreground",
+                            )}
+                            onClick={() => toggleCashMoveExpand(group.key)}
+                          >
+                            <span className="min-w-0 truncate">
+                              {categoryLabel}
+                            </span>
+                            <ChevronDown
+                              className={cn(
+                                "size-4 shrink-0 text-muted-foreground transition-transform",
+                                expanded ? "rotate-180" : null,
+                              )}
+                            />
+                          </button>
+                        ) : (
+                          <span
+                            className={cn(
+                              "min-w-0 flex-1 truncate",
+                              undone
+                                ? "text-muted-foreground"
+                                : "text-foreground",
+                            )}
+                          >
+                            {categoryLabel}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "w-20 shrink-0 text-right tabular-nums",
+                            undone
+                              ? "text-muted-foreground line-through"
+                              : "text-foreground",
+                          )}
+                        >
+                          {group.kind === "withdrawal" ? "−" : "+"}
+                          {formatMoney(group.total)}
+                        </span>
+                        <button
+                          type="button"
+                          title={undone ? "Already undone" : "Undo this move"}
+                          disabled={undone}
+                          className={cn(
+                            "inline-flex size-8 shrink-0 items-center justify-center rounded-md transition-colors",
+                            undone
+                              ? "cursor-default text-neutral-300"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                          onClick={() => undoCashMoveGroup(group)}
+                        >
+                          <Undo2 className="size-4" />
+                        </button>
+                      </div>
+                      {split && expanded ? (
+                        <ul className="mt-2 space-y-1.5 rounded-md bg-neutral-50 px-3 py-2">
+                          {group.parts.map((part) => (
+                            <li
+                              key={part.id}
+                              className="flex items-center justify-between gap-3 text-xs text-muted-foreground"
+                            >
+                              <span className="min-w-0 truncate">
+                                {part.categoryName}
+                              </span>
+                              <span className="shrink-0 tabular-nums">
+                                {formatMoney(part.amount)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {group.undoneAt ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Undone {formatPayDate(group.undoneAt.slice(0, 10))}
                         </p>
                       ) : null}
                     </li>

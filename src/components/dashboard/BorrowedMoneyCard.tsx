@@ -29,7 +29,7 @@ export function openBorrowedRows(
     }
   }
   return withdrawals
-    .filter((w) => w.kind === "borrow" && !w.repaidAt)
+    .filter((w) => w.kind === "borrow" && !w.repaidAt && !w.undoneAt)
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date))
     .map((withdrawal) => ({
@@ -69,7 +69,7 @@ export function BorrowedMoneyCard({
               {onOpenHistory ? (
                 <button
                   type="button"
-                  title="Transfer history"
+                  title="Deposit & withdraw history"
                   className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   onClick={onOpenHistory}
                 >

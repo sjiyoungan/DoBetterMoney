@@ -883,7 +883,9 @@ export default function App() {
     if (valid.length === 0) return
     const note = input.note?.trim()
     const kind = input.kind ?? "transfer"
-    const today = new Date().toISOString().slice(0, 10)
+    const createdAt = new Date().toISOString()
+    const today = createdAt.slice(0, 10)
+    const batchId = valid.length > 1 ? crypto.randomUUID() : undefined
     recordHistory()
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => ({
@@ -896,6 +898,8 @@ export default function App() {
             amount: row.amount,
             categoryId: row.categoryId,
             kind,
+            createdAt,
+            ...(batchId ? { batchId } : {}),
             ...(note ? { note } : {}),
           })),
         ],
@@ -918,7 +922,9 @@ export default function App() {
     )
     if (valid.length === 0) return
     const note = input.note?.trim()
-    const today = new Date().toISOString().slice(0, 10)
+    const createdAt = new Date().toISOString()
+    const today = createdAt.slice(0, 10)
+    const batchId = valid.length > 1 ? crypto.randomUUID() : undefined
     recordHistory()
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => ({
@@ -930,9 +936,37 @@ export default function App() {
             date: today,
             amount: row.amount,
             categoryId: row.categoryId,
+            createdAt,
+            ...(batchId ? { batchId } : {}),
             ...(note ? { note } : {}),
           })),
         ],
+      })),
+    )
+  }
+
+  function onUndoCashMoves(input: {
+    depositIds: string[]
+    withdrawalIds: string[]
+  }) {
+    if (input.depositIds.length === 0 && input.withdrawalIds.length === 0) {
+      return
+    }
+    const depositIds = new Set(input.depositIds)
+    const withdrawalIds = new Set(input.withdrawalIds)
+    const now = new Date().toISOString()
+    recordHistory()
+    patchWorkspace((prev) =>
+      updateActiveYearBudget(prev, (year) => ({
+        ...year,
+        deposits: (year.deposits ?? []).map((d) =>
+          depositIds.has(d.id) && !d.undoneAt ? { ...d, undoneAt: now } : d,
+        ),
+        withdrawals: year.withdrawals.map((w) =>
+          withdrawalIds.has(w.id) && !w.undoneAt
+            ? { ...w, undoneAt: now }
+            : w,
+        ),
       })),
     )
   }
@@ -1076,6 +1110,7 @@ export default function App() {
                 onSkipTransferRow={onSkipTransferRow}
                 onWithdraw={onWithdraw}
                 onDeposit={onDeposit}
+                onUndoCashMoves={onUndoCashMoves}
                 onRepayBorrow={onRepayBorrow}
                 onCategoryNoteChange={onCategoryNoteChange}
               />

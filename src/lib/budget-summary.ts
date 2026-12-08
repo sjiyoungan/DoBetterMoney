@@ -103,10 +103,10 @@ export function savingsActualForCategory(
     checked += allocationAt(cat, p.date)
   }
   const withdrawn = withdrawals
-    .filter((w) => w.categoryId === cat.id)
+    .filter((w) => w.categoryId === cat.id && !w.undoneAt)
     .reduce((sum, w) => sum + w.amount, 0)
   const deposited = deposits
-    .filter((d) => d.categoryId === cat.id)
+    .filter((d) => d.categoryId === cat.id && !d.undoneAt)
     .reduce((sum, d) => sum + d.amount, 0)
   return carryOverAt(cat) + checked - withdrawn + deposited
 }

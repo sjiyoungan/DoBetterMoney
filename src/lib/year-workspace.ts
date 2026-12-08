@@ -293,7 +293,7 @@ function endingPaybackGoal(slice: YearBudget, cat: Category): number {
 
 function openBorrowsFrom(slice: YearBudget): Withdrawal[] {
   return (slice.withdrawals ?? [])
-    .filter((w) => w.kind === "borrow" && !w.repaidAt)
+    .filter((w) => w.kind === "borrow" && !w.repaidAt && !w.undoneAt)
     .map((w) => ({ ...w }))
 }
 
