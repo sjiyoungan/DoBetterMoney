@@ -945,6 +945,54 @@ export default function App() {
     )
   }
 
+  function onDeleteCashMoves(input: {
+    depositIds: string[]
+    withdrawalIds: string[]
+  }) {
+    if (input.depositIds.length === 0 && input.withdrawalIds.length === 0) {
+      return
+    }
+    const depositIds = new Set(input.depositIds)
+    const withdrawalIds = new Set(input.withdrawalIds)
+    recordHistory()
+    patchWorkspace((prev) =>
+      updateActiveYearBudget(prev, (year) => {
+        const deposits = year.deposits ?? []
+        const linkedRepayIds = new Set(
+          deposits
+            .filter(
+              (d) =>
+                d.repayWithdrawalId &&
+                withdrawalIds.has(d.repayWithdrawalId),
+            )
+            .map((d) => d.id),
+        )
+        const removeDepositIds = new Set([...depositIds, ...linkedRepayIds])
+        const reopenBorrowIds = new Set(
+          deposits
+            .filter((d) => depositIds.has(d.id) && d.repayWithdrawalId)
+            .map((d) => d.repayWithdrawalId!),
+        )
+        return {
+          ...year,
+          deposits: deposits.filter((d) => !removeDepositIds.has(d.id)),
+          withdrawals: year.withdrawals
+            .filter((w) => !withdrawalIds.has(w.id))
+            .map((w) => {
+              if (!reopenBorrowIds.has(w.id)) return w
+              const {
+                repaidAt: _r,
+                repaidDepositId: _d,
+                undoneAt: _u,
+                ...rest
+              } = w
+              return rest
+            }),
+        }
+      }),
+    )
+  }
+
   function onUndoCashMoves(input: {
     depositIds: string[]
     withdrawalIds: string[]
@@ -1302,6 +1350,7 @@ export default function App() {
                 onWithdraw={onWithdraw}
                 onDeposit={onDeposit}
                 onUndoCashMoves={onUndoCashMoves}
+                onDeleteCashMoves={onDeleteCashMoves}
                 onReplaceCashMove={onReplaceCashMove}
                 onRepayBorrow={onRepayBorrow}
                 onCategoryNoteChange={onCategoryNoteChange}

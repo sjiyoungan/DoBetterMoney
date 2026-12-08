@@ -65,8 +65,10 @@ type Props = {
   capToBalance?: boolean
   /** Prefill for editing an existing move. */
   initialValues?: CashMoveInitialValues | null
-  /** When set, dialog is an edit and shows Undo in the footer. */
-  onUndo?: () => void
+  /** Edit only: permanently remove this move. */
+  onDelete?: () => void
+  /** Edit borrow that was paid back: undo the check immediately. */
+  onUndoPaidBack?: () => void
   onSubmit: (input: CashMoveSubmit) => void
 }
 
@@ -93,7 +95,8 @@ export function CashMoveDialog({
   options,
   capToBalance = mode === "withdraw",
   initialValues = null,
-  onUndo,
+  onDelete,
+  onUndoPaidBack,
   onSubmit,
 }: Props) {
   const editing = Boolean(initialValues)
@@ -102,6 +105,7 @@ export function CashMoveDialog({
   const [paidBack, setPaidBack] = useState(false)
   const [totalAmount, setTotalAmount] = useState("")
   const [allocations, setAllocations] = useState<AllocationDraft[]>([newDraft()])
+  const [allocationDirty, setAllocationDirty] = useState(false)
   const [amountError, setAmountError] = useState<{
     key: string
     message: string
@@ -110,6 +114,7 @@ export function CashMoveDialog({
   useEffect(() => {
     if (!open) return
     setAmountError(null)
+    setAllocationDirty(false)
     if (initialValues) {
       setKind(initialValues.kind ?? "transfer")
       setNote(initialValues.note ?? "")
@@ -190,6 +195,7 @@ export function CashMoveDialog({
     key: string,
     patch: Partial<Pick<AllocationDraft, "categoryId" | "amount">>,
   ) {
+    setAllocationDirty(true)
     setAllocations((prev) =>
       prev.map((row) => (row.key === key ? { ...row, ...patch } : row)),
     )
@@ -240,6 +246,7 @@ export function CashMoveDialog({
 
   function removeAllocation(key: string) {
     setAmountError((prev) => (prev?.key === key ? null : prev))
+    setAllocationDirty(true)
     setAllocations((prev) =>
       prev.length <= 1 ? prev : prev.filter((row) => row.key !== key),
     )
@@ -251,6 +258,7 @@ export function CashMoveDialog({
       draft.amount = formatAmountValue(remaining)
     }
     setAmountError(null)
+    setAllocationDirty(true)
     setAllocations((prev) => [...prev, draft])
   }
 
@@ -280,44 +288,113 @@ export function CashMoveDialog({
       : "Deposit"
   const showBalance = mode === "withdraw" || options.some((o) => o.amount !== 0)
   const primaryLabel = editing ? "Save" : title
+  const showBorrowBadge = editing && mode === "withdraw" && kind === "borrow"
+  const showKindTabs = mode === "withdraw"
+  const showDollar = editing && mode === "withdraw"
+  const showAllocationHint =
+    allocationDirty && Number.isFinite(total) && total > 0
+
+  const kindTabClass = (active: boolean) =>
+    cn(
+      "flex-1 rounded-md px-2.5 py-1.5 text-center text-xs font-medium transition-colors sm:text-sm",
+      active
+        ? "bg-white text-foreground shadow-sm"
+        : "bg-transparent text-muted-foreground hover:text-foreground",
+    )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle>{title}</DialogTitle>
+            {showBorrowBadge ? (
+              <span
+                className={cn(
+                  "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                  paidBack
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-[#F8E4E7] text-[#8A4A55]",
+                )}
+              >
+                {paidBack ? "Paid back" : "Unpaid"}
+              </span>
+            ) : null}
+          </div>
         </DialogHeader>
 
         <div className="grid gap-4 py-2">
-          <Input
-            id={`${mode}-total`}
-            type="number"
-            min={0}
-            step="0.01"
-            inputMode="decimal"
-            placeholder="Enter amount"
-            aria-label="Enter amount"
-            className={noSpinnerClass}
-            value={totalAmount}
-            onChange={(e) => setTotalAmount(e.target.value)}
-          />
+          <div
+            className={cn(
+              "grid items-center gap-2",
+              showKindTabs ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1",
+            )}
+          >
+            {showDollar ? (
+              <div className="flex h-10 w-full min-w-0 items-center rounded-lg border border-input bg-transparent px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+                <span className="pr-1 text-sm text-neutral-500">$</span>
+                <input
+                  id={`${mode}-total`}
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="Enter amount"
+                  aria-label="Enter amount"
+                  className={cn(
+                    "h-full w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground/50 md:text-sm",
+                    noSpinnerClass,
+                  )}
+                  value={totalAmount}
+                  onChange={(e) => setTotalAmount(e.target.value)}
+                />
+              </div>
+            ) : (
+              <Input
+                id={`${mode}-total`}
+                type="number"
+                min={0}
+                step="0.01"
+                inputMode="decimal"
+                placeholder="Enter amount"
+                aria-label="Enter amount"
+                className={noSpinnerClass}
+                value={totalAmount}
+                onChange={(e) => setTotalAmount(e.target.value)}
+              />
+            )}
+            {showKindTabs ? (
+              <div
+                className="inline-flex shrink-0 rounded-lg bg-neutral-100 p-0.5"
+                role="tablist"
+                aria-label="Withdrawal type"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={kind === "transfer"}
+                  className={kindTabClass(kind === "transfer")}
+                  onClick={() => {
+                    setKind("transfer")
+                    setPaidBack(false)
+                  }}
+                >
+                  Transfer
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={kind === "borrow"}
+                  className={kindTabClass(kind === "borrow")}
+                  onClick={() => setKind("borrow")}
+                >
+                  Borrow
+                </button>
+              </div>
+            ) : null}
+          </div>
 
           <div className="grid gap-2">
-            {Number.isFinite(total) && total > 0 ? (
-              <p
-                className={cn(
-                  "text-xs tabular-nums",
-                  remaining < 0 ? "text-red-600" : "text-muted-foreground",
-                )}
-              >
-                {Math.abs(remaining) <= 0.001
-                  ? "Fully allocated"
-                  : remaining > 0
-                    ? `${formatMoney(remaining)} left`
-                    : `${formatMoney(Math.abs(remaining))} over`}
-              </p>
-            ) : null}
-
             <div className="grid gap-2">
               {allocations.map((row) => {
                 const available = options.filter(
@@ -384,78 +461,63 @@ export function CashMoveDialog({
               })}
             </div>
 
-            {options.length > allocations.length ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-8 justify-start px-2 text-muted-foreground hover:text-foreground"
-                onClick={addAllocation}
-              >
-                <Plus className="size-4" strokeWidth={1.75} />
-                Add category
-              </Button>
-            ) : null}
-          </div>
-
-          {mode === "withdraw" ? (
-            <div className="grid gap-2">
-              <div className="grid grid-cols-2 gap-2">
-                <button
+            <div className="flex items-center justify-between gap-2">
+              {options.length > allocations.length ? (
+                <Button
                   type="button"
-                  className={cn(
-                    "rounded-lg border bg-white px-3 py-2 text-left text-sm transition-colors",
-                    kind === "transfer"
-                      ? "border-foreground text-foreground"
-                      : "border-input text-muted-foreground hover:border-neutral-300 hover:text-foreground",
-                  )}
-                  onClick={() => {
-                    setKind("transfer")
-                    setPaidBack(false)
-                  }}
+                  variant="ghost"
+                  className="h-8 justify-start px-2 text-muted-foreground hover:text-foreground"
+                  onClick={addAllocation}
                 >
-                  <span className="block font-medium">Transfer</span>
-                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                    Use savings for where it belongs
-                  </span>
-                </button>
-                <button
-                  type="button"
+                  <Plus className="size-4" strokeWidth={1.75} />
+                  Add category
+                </Button>
+              ) : (
+                <span />
+              )}
+              {showAllocationHint ? (
+                <p
                   className={cn(
-                    "rounded-lg border bg-white px-3 py-2 text-left text-sm transition-colors",
-                    kind === "borrow"
-                      ? "border-foreground text-foreground"
-                      : "border-input text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                    "text-xs tabular-nums",
+                    remaining < 0 ? "text-red-600" : "text-muted-foreground",
                   )}
-                  onClick={() => setKind("borrow")}
                 >
-                  <span className="block font-medium">Borrow</span>
-                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                    Pull now, put back later
-                  </span>
-                </button>
-              </div>
-              {editing && kind === "borrow" ? (
-                <button
-                  type="button"
-                  className={cn(
-                    "rounded-lg border bg-white px-3 py-2 text-left text-sm transition-colors",
-                    paidBack
-                      ? "border-foreground text-foreground"
-                      : "border-input text-muted-foreground hover:border-neutral-300 hover:text-foreground",
-                  )}
-                  onClick={() => setPaidBack((prev) => !prev)}
-                >
-                  <span className="block font-medium">
-                    {paidBack ? "Paid back" : "Mark paid back"}
-                  </span>
-                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                    {paidBack
-                      ? "Deposit is on the books — tap to leave it open"
-                      : "Same as checking it off on Borrowed"}
-                  </span>
-                </button>
+                  {Math.abs(remaining) <= 0.001
+                    ? "Fully allocated"
+                    : remaining > 0
+                      ? `${formatMoney(remaining)} left`
+                      : `${formatMoney(Math.abs(remaining))} over`}
+                </p>
               ) : null}
             </div>
+          </div>
+
+          {editing && mode === "withdraw" && kind === "borrow" ? (
+            <button
+              type="button"
+              className="rounded-lg border border-input bg-white px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-neutral-300"
+              onClick={() => {
+                if (paidBack) {
+                  if (onUndoPaidBack) {
+                    onUndoPaidBack()
+                    onOpenChange(false)
+                    return
+                  }
+                  setPaidBack(false)
+                  return
+                }
+                setPaidBack(true)
+              }}
+            >
+              <span className="block font-medium">
+                {paidBack ? "Undo" : "Mark paid back"}
+              </span>
+              <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                {paidBack
+                  ? "Put this back on Borrowed as unpaid"
+                  : "Same as checking it off on Borrowed"}
+              </span>
+            </button>
           ) : null}
 
           <Input
@@ -469,19 +531,19 @@ export function CashMoveDialog({
         </div>
 
         <DialogFooter
-          className={cn(onUndo ? "sm:justify-between" : undefined)}
+          className={cn(onDelete ? "sm:justify-between" : undefined)}
         >
-          {onUndo ? (
+          {onDelete ? (
             <Button
               type="button"
               variant="ghost"
-              className="text-muted-foreground hover:bg-transparent hover:text-foreground sm:mr-auto"
+              className="text-red-600 hover:bg-transparent hover:text-red-700 sm:mr-auto"
               onClick={() => {
-                onUndo()
+                onDelete()
                 onOpenChange(false)
               }}
             >
-              Undo
+              Delete
             </Button>
           ) : null}
           <div className="flex items-center justify-end gap-2">

@@ -102,6 +102,10 @@ type Props = {
     depositIds: string[]
     withdrawalIds: string[]
   }) => void
+  onDeleteCashMoves: (input: {
+    depositIds: string[]
+    withdrawalIds: string[]
+  }) => void
   onReplaceCashMove: (input: {
     mode: "deposit" | "withdrawal"
     replaceDepositIds: string[]
@@ -236,6 +240,7 @@ export function HolderPanel({
   onWithdraw,
   onDeposit,
   onUndoCashMoves,
+  onDeleteCashMoves,
   onReplaceCashMove,
   onRepayBorrow,
   onCategoryNoteChange,
@@ -400,6 +405,22 @@ export function HolderPanel({
       depositIds: group.depositIds,
       withdrawalIds: group.withdrawalIds,
     })
+  }
+
+  function deleteCashMoveGroup(group: CashMoveHistoryGroup) {
+    onDeleteCashMoves({
+      depositIds: group.depositIds,
+      withdrawalIds: group.withdrawalIds,
+    })
+  }
+
+  function isOpenBorrow(group: CashMoveHistoryGroup): boolean {
+    return (
+      group.kind === "withdrawal" &&
+      group.withdrawalKind === "borrow" &&
+      !group.paidBack &&
+      !group.undoneAt
+    )
   }
 
   const editCashMoveOptions = useMemo((): CashMoveOption[] => {
@@ -757,6 +778,7 @@ export function HolderPanel({
                     : group.isRepay
                       ? `Payback · ${group.parts[0]?.categoryName ?? "Savings"}`
                       : (group.parts[0]?.categoryName ?? "Savings")
+                  const unpaid = isOpenBorrow(group)
                   return (
                     <li key={group.key} className="text-sm">
                       <div className="flex items-center gap-3">
@@ -796,6 +818,13 @@ export function HolderPanel({
                             {categoryLabel}
                           </span>
                         )}
+                        <span className="w-14 shrink-0 text-center text-xs">
+                          {unpaid ? (
+                            <span className="rounded-full bg-[#F8E4E7] px-2 py-0.5 font-medium text-[#8A4A55]">
+                              Unpaid
+                            </span>
+                          ) : null}
+                        </span>
                         <span
                           className={cn(
                             "w-20 shrink-0 text-right tabular-nums",
@@ -873,8 +902,20 @@ export function HolderPanel({
         options={editCashMoveOptions}
         capToBalance={editingCashMove?.kind === "withdrawal"}
         initialValues={editCashMoveInitial}
-        onUndo={
-          editingCashMove && !editingCashMove.undoneAt
+        onDelete={
+          editingCashMove
+            ? () => {
+                deleteCashMoveGroup(editingCashMove)
+                setEditingCashMove(null)
+              }
+            : undefined
+        }
+        onUndoPaidBack={
+          editingCashMove &&
+          editingCashMove.kind === "withdrawal" &&
+          editingCashMove.withdrawalKind === "borrow" &&
+          editingCashMove.paidBack &&
+          !editingCashMove.undoneAt
             ? () => {
                 undoCashMoveGroup(editingCashMove)
                 setEditingCashMove(null)
