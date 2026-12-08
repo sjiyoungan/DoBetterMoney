@@ -1,4 +1,4 @@
-import { CircleCheck, MessageSquareText } from "lucide-react"
+import { CircleCheck, History, MessageSquareText } from "lucide-react"
 import { formatMoney, formatPayDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Bucket, Withdrawal } from "@/types/budget"
@@ -11,6 +11,8 @@ export type BorrowedRow = {
 type Props = {
   rows: BorrowedRow[]
   onRepay: (withdrawalId: string) => void
+  /** Opens transfer history (Ji section header). */
+  onOpenHistory?: () => void
   /** `card` matches Liz summary cards; `section` matches Ji panel blocks. */
   variant?: "card" | "section"
   className?: string
@@ -39,6 +41,7 @@ export function openBorrowedRows(
 export function BorrowedMoneyCard({
   rows,
   onRepay,
+  onOpenHistory,
   variant = "card",
   className,
 }: Props) {
@@ -57,11 +60,23 @@ export function BorrowedMoneyCard({
             <h2 className="text-base font-semibold text-foreground">
               Borrowed
             </h2>
-            {rows.length > 0 ? (
-              <p className="text-sm tabular-nums text-muted-foreground">
-                {formatMoney(total)}
-              </p>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {rows.length > 0 ? (
+                <p className="text-sm tabular-nums text-muted-foreground">
+                  {formatMoney(total)}
+                </p>
+              ) : null}
+              {onOpenHistory ? (
+                <button
+                  type="button"
+                  title="Transfer history"
+                  className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  onClick={onOpenHistory}
+                >
+                  <History className="size-4" />
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
         {rows.length === 0 ? (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { History, Settings, Trash2, Undo2 } from "lucide-react"
+import { Settings, Trash2, Undo2 } from "lucide-react"
 import {
   BorrowedMoneyCard,
   openBorrowedRows,
@@ -246,24 +246,14 @@ export function HolderPanel({
             <h2 className="text-base font-semibold text-foreground">
               Transfer
             </h2>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title="Transfer history"
-                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                onClick={() => setHistoryOpen(true)}
-              >
-                <History className="size-4" />
-              </button>
-              <button
-                type="button"
-                title="Choose groups and categories"
-                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                onClick={() => setSettingsOpen(true)}
-              >
-                <Settings className="size-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              title="Choose groups and categories"
+              className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings className="size-4" />
+            </button>
           </div>
         </div>
 
@@ -365,6 +355,7 @@ export function HolderPanel({
         variant="section"
         rows={borrowedRows}
         onRepay={onRepayBorrow}
+        onOpenHistory={() => setHistoryOpen(true)}
       />
       </div>
 
