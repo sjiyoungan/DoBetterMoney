@@ -55,6 +55,10 @@ type CashMoveHistoryGroup = {
   total: number
   note?: string
   withdrawalKind?: WithdrawalKind
+  /** Borrow withdraw that was checked off as paid back. */
+  paidBack?: boolean
+  /** Deposit created by Borrowed → check. */
+  isRepay?: boolean
   undoneAt?: string
   parts: CashMovePart[]
   depositIds: string[]
@@ -107,6 +111,7 @@ type Props = {
     allocations: { categoryId: string; amount: number }[]
     kind?: "transfer" | "borrow"
     note?: string
+    paidBack?: boolean
   }) => void
   onRepayBorrow: (withdrawalId: string) => void
   onCategoryNoteChange: (categoryId: string, note: string) => void
@@ -152,10 +157,33 @@ function buildCashMoveHistory(
       existing.withdrawalIds.push(...ids.withdrawalIds)
       if (row.undoneAt && !existing.undoneAt) existing.undoneAt = row.undoneAt
       if (!existing.note && row.note) existing.note = row.note
+      if (
+        kind === "withdrawal" &&
+        "repaidAt" in row &&
+        row.repaidAt &&
+        existing.paidBack !== false
+      ) {
+        existing.paidBack = true
+      }
+      if (
+        kind === "withdrawal" &&
+        "repaidAt" in row &&
+        !row.repaidAt
+      ) {
+        existing.paidBack = false
+      }
       return
     }
     const withdrawalKind =
       kind === "withdrawal" && "kind" in row ? row.kind : undefined
+    const isRepay =
+      kind === "deposit" && "repayWithdrawalId" in row
+        ? Boolean(row.repayWithdrawalId)
+        : false
+    const paidBack =
+      kind === "withdrawal" && "repaidAt" in row
+        ? Boolean(row.repaidAt)
+        : undefined
     groups.set(key, {
       key,
       kind,
@@ -165,6 +193,8 @@ function buildCashMoveHistory(
       total: row.amount,
       note: row.note,
       withdrawalKind,
+      paidBack,
+      isRepay,
       undoneAt: row.undoneAt,
       parts: [part],
       depositIds: [...ids.depositIds],
@@ -173,7 +203,6 @@ function buildCashMoveHistory(
   }
 
   for (const d of deposits) {
-    if (d.repayWithdrawalId) continue
     upsert("deposit", d, { depositIds: [d.id], withdrawalIds: [] })
   }
   for (const w of withdrawals) {
@@ -376,6 +405,9 @@ export function HolderPanel({
   const editCashMoveOptions = useMemo((): CashMoveOption[] => {
     if (!editingCashMove) return depositOptions
     if (editingCashMove.kind === "deposit") return depositOptions
+    // Active withdrawals already reduced balances — credit them back for editing.
+    // Undone ones are ignored in balances, so no credit.
+    if (editingCashMove.undoneAt) return accountRows
     const credit = new Map<string, number>()
     for (const part of editingCashMove.parts) {
       credit.set(
@@ -399,6 +431,7 @@ export function HolderPanel({
       })),
       kind: editingCashMove.withdrawalKind,
       note: editingCashMove.note,
+      paidBack: editingCashMove.paidBack,
     }
   }, [editingCashMove])
 
@@ -721,7 +754,9 @@ export function HolderPanel({
                   const expanded = expandedCashMoveKeys.has(group.key)
                   const categoryLabel = split
                     ? "Split"
-                    : (group.parts[0]?.categoryName ?? "Savings")
+                    : group.isRepay
+                      ? `Payback · ${group.parts[0]?.categoryName ?? "Savings"}`
+                      : (group.parts[0]?.categoryName ?? "Savings")
                   return (
                     <li key={group.key} className="text-sm">
                       <div className="flex items-center gap-3">
@@ -774,18 +809,9 @@ export function HolderPanel({
                         </span>
                         <button
                           type="button"
-                          title={undone ? "Already undone" : "Edit this move"}
-                          disabled={undone}
-                          className={cn(
-                            "inline-flex size-8 shrink-0 items-center justify-center rounded-md transition-colors",
-                            undone
-                              ? "cursor-default text-neutral-300"
-                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                          )}
-                          onClick={() => {
-                            if (undone) return
-                            setEditingCashMove(group)
-                          }}
+                          title="Edit this move"
+                          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          onClick={() => setEditingCashMove(group)}
                         >
                           <Pencil className="size-4" />
                         </button>
@@ -847,11 +873,14 @@ export function HolderPanel({
         options={editCashMoveOptions}
         capToBalance={editingCashMove?.kind === "withdrawal"}
         initialValues={editCashMoveInitial}
-        onUndo={() => {
-          if (!editingCashMove) return
-          undoCashMoveGroup(editingCashMove)
-          setEditingCashMove(null)
-        }}
+        onUndo={
+          editingCashMove && !editingCashMove.undoneAt
+            ? () => {
+                undoCashMoveGroup(editingCashMove)
+                setEditingCashMove(null)
+              }
+            : undefined
+        }
         onSubmit={(input) => {
           if (!editingCashMove) return
           onReplaceCashMove({
@@ -865,6 +894,7 @@ export function HolderPanel({
             ],
             kind: input.kind,
             note: input.note,
+            paidBack: input.paidBack,
           })
           setEditingCashMove(null)
         }}

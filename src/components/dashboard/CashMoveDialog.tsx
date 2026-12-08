@@ -38,6 +38,8 @@ export type CashMoveSubmit = {
   note?: string
   /** One ledger entry per allocation when splitting a total. */
   allocations?: CashMoveAllocation[]
+  /** Edit borrow: mark (or keep) paid back. */
+  paidBack?: boolean
 }
 
 export type CashMoveInitialValues = {
@@ -45,6 +47,7 @@ export type CashMoveInitialValues = {
   allocations: CashMoveAllocation[]
   kind?: WithdrawalKind
   note?: string
+  paidBack?: boolean
 }
 
 type AllocationDraft = {
@@ -96,6 +99,7 @@ export function CashMoveDialog({
   const editing = Boolean(initialValues)
   const [kind, setKind] = useState<WithdrawalKind>("transfer")
   const [note, setNote] = useState("")
+  const [paidBack, setPaidBack] = useState(false)
   const [totalAmount, setTotalAmount] = useState("")
   const [allocations, setAllocations] = useState<AllocationDraft[]>([newDraft()])
   const [amountError, setAmountError] = useState<{
@@ -109,6 +113,7 @@ export function CashMoveDialog({
     if (initialValues) {
       setKind(initialValues.kind ?? "transfer")
       setNote(initialValues.note ?? "")
+      setPaidBack(Boolean(initialValues.paidBack))
       setTotalAmount(formatAmountValue(initialValues.total))
       setAllocations(
         initialValues.allocations.length > 0
@@ -121,6 +126,7 @@ export function CashMoveDialog({
     }
     setKind("transfer")
     setNote("")
+    setPaidBack(false)
     setTotalAmount("")
     setAllocations([newDraft()])
   }, [open, options, initialValues])
@@ -257,6 +263,9 @@ export function CashMoveDialog({
       amount: first.amount,
       allocations: parsedAllocations,
       ...(mode === "withdraw" ? { kind } : {}),
+      ...(mode === "withdraw" && kind === "borrow" && editing
+        ? { paidBack }
+        : {}),
       ...(trimmed ? { note: trimmed } : {}),
     })
     onOpenChange(false)
@@ -389,37 +398,63 @@ export function CashMoveDialog({
           </div>
 
           {mode === "withdraw" ? (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                className={cn(
-                  "rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                  kind === "transfer"
-                    ? "border-foreground bg-muted/60 text-foreground"
-                    : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
-                )}
-                onClick={() => setKind("transfer")}
-              >
-                <span className="block font-medium">Transfer</span>
-                <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                  Use savings for where it belongs
-                </span>
-              </button>
-              <button
-                type="button"
-                className={cn(
-                  "rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                  kind === "borrow"
-                    ? "border-foreground bg-muted/60 text-foreground"
-                    : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
-                )}
-                onClick={() => setKind("borrow")}
-              >
-                <span className="block font-medium">Borrow</span>
-                <span className="mt-0.5 block text-xs leading-snug opacity-80">
-                  Pull now, put back later
-                </span>
-              </button>
+            <div className="grid gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    kind === "transfer"
+                      ? "border-foreground bg-muted/60 text-foreground"
+                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                  )}
+                  onClick={() => {
+                    setKind("transfer")
+                    setPaidBack(false)
+                  }}
+                >
+                  <span className="block font-medium">Transfer</span>
+                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
+                    Use savings for where it belongs
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    kind === "borrow"
+                      ? "border-foreground bg-muted/60 text-foreground"
+                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                  )}
+                  onClick={() => setKind("borrow")}
+                >
+                  <span className="block font-medium">Borrow</span>
+                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
+                    Pull now, put back later
+                  </span>
+                </button>
+              </div>
+              {editing && kind === "borrow" ? (
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    paidBack
+                      ? "border-foreground bg-muted/60 text-foreground"
+                      : "border-neutral-200 text-muted-foreground hover:border-neutral-300 hover:text-foreground",
+                  )}
+                  onClick={() => setPaidBack((prev) => !prev)}
+                >
+                  <span className="block font-medium">
+                    {paidBack ? "Paid back" : "Mark paid back"}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-snug opacity-80">
+                    {paidBack
+                      ? "Deposit is on the books — tap to leave it open"
+                      : "Same as checking it off on Borrowed"}
+                  </span>
+                </button>
+              ) : null}
             </div>
           ) : null}
 

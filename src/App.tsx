@@ -957,17 +957,42 @@ export default function App() {
     const now = new Date().toISOString()
     recordHistory()
     patchWorkspace((prev) =>
-      updateActiveYearBudget(prev, (year) => ({
-        ...year,
-        deposits: (year.deposits ?? []).map((d) =>
-          depositIds.has(d.id) && !d.undoneAt ? { ...d, undoneAt: now } : d,
-        ),
-        withdrawals: year.withdrawals.map((w) =>
-          withdrawalIds.has(w.id) && !w.undoneAt
-            ? { ...w, undoneAt: now }
-            : w,
-        ),
-      })),
+      updateActiveYearBudget(prev, (year) => {
+        const deposits = year.deposits ?? []
+        const repayLinks = deposits
+          .filter((d) => depositIds.has(d.id) && d.repayWithdrawalId)
+          .map((d) => d.repayWithdrawalId!)
+        const reopenBorrowIds = new Set(repayLinks)
+        const linkedRepayDepositIds = new Set(
+          deposits
+            .filter(
+              (d) =>
+                d.repayWithdrawalId &&
+                withdrawalIds.has(d.repayWithdrawalId) &&
+                !d.undoneAt,
+            )
+            .map((d) => d.id),
+        )
+        const allDepositIds = new Set([...depositIds, ...linkedRepayDepositIds])
+        return {
+          ...year,
+          deposits: deposits.map((d) =>
+            allDepositIds.has(d.id) && !d.undoneAt
+              ? { ...d, undoneAt: now }
+              : d,
+          ),
+          withdrawals: year.withdrawals.map((w) => {
+            if (withdrawalIds.has(w.id) && !w.undoneAt) {
+              return { ...w, undoneAt: now }
+            }
+            if (reopenBorrowIds.has(w.id) && w.repaidAt) {
+              const { repaidAt: _r, repaidDepositId: _d, ...rest } = w
+              return rest
+            }
+            return w
+          }),
+        }
+      }),
     )
   }
 
@@ -980,6 +1005,8 @@ export default function App() {
     allocations: { categoryId: string; amount: number }[]
     kind?: "transfer" | "borrow"
     note?: string
+    /** When editing a borrow, whether it should stay/mark paid back. */
+    paidBack?: boolean
   }) {
     const valid = input.allocations.filter(
       (row) => row.categoryId && Number.isFinite(row.amount) && row.amount > 0,
@@ -993,38 +1020,120 @@ export default function App() {
     recordHistory()
     patchWorkspace((prev) =>
       updateActiveYearBudget(prev, (year) => {
-        if (input.mode === "deposit") {
-          return {
-            ...year,
-            deposits: [
-              ...(year.deposits ?? []).filter((d) => !removeDeposits.has(d.id)),
-              ...valid.map((row) => ({
-                id: crypto.randomUUID(),
-                date: input.date,
-                amount: row.amount,
-                categoryId: row.categoryId,
-                createdAt,
-                ...(batchId ? { batchId } : {}),
-                ...(note ? { note } : {}),
-              })),
-            ],
+        const existingDeposits = year.deposits ?? []
+        // Drop repay deposits tied to withdrawals we're replacing.
+        for (const d of existingDeposits) {
+          if (
+            d.repayWithdrawalId &&
+            removeWithdrawals.has(d.repayWithdrawalId)
+          ) {
+            removeDeposits.add(d.id)
           }
         }
-        const kind = input.kind ?? "transfer"
-        return {
-          ...year,
-          withdrawals: [
-            ...year.withdrawals.filter((w) => !removeWithdrawals.has(w.id)),
-            ...valid.map((row) => ({
-              id: crypto.randomUUID(),
+        const removedRepays = existingDeposits.filter(
+          (d) => removeDeposits.has(d.id) && d.repayWithdrawalId,
+        )
+        const keepRepayWithdrawalId =
+          input.mode === "deposit" && removedRepays.length === 1 && valid.length === 1
+            ? removedRepays[0]!.repayWithdrawalId
+            : undefined
+        // Reopen borrow only when a repay deposit is removed and not recreated.
+        const reopenBorrowIds = new Set(
+          removedRepays
+            .map((d) => d.repayWithdrawalId!)
+            .filter((id) => id !== keepRepayWithdrawalId),
+        )
+
+        if (input.mode === "deposit") {
+          const nextDeposits = valid.map((row, index) => {
+            const id = crypto.randomUUID()
+            return {
+              id,
               date: input.date,
               amount: row.amount,
               categoryId: row.categoryId,
-              kind,
               createdAt,
               ...(batchId ? { batchId } : {}),
               ...(note ? { note } : {}),
-            })),
+              ...(index === 0 && keepRepayWithdrawalId
+                ? { repayWithdrawalId: keepRepayWithdrawalId }
+                : {}),
+            }
+          })
+          return {
+            ...year,
+            deposits: [
+              ...existingDeposits.filter((d) => !removeDeposits.has(d.id)),
+              ...nextDeposits,
+            ],
+            withdrawals: year.withdrawals
+              .filter((w) => !removeWithdrawals.has(w.id))
+              .map((w) => {
+                if (
+                  keepRepayWithdrawalId &&
+                  w.id === keepRepayWithdrawalId &&
+                  nextDeposits[0]
+                ) {
+                  return {
+                    ...w,
+                    repaidAt: w.repaidAt ?? input.date,
+                    repaidDepositId: nextDeposits[0].id,
+                    amount: nextDeposits[0].amount,
+                    categoryId: nextDeposits[0].categoryId,
+                  }
+                }
+                if (reopenBorrowIds.has(w.id) && w.repaidAt) {
+                  const { repaidAt: _r, repaidDepositId: _d, ...rest } = w
+                  return rest
+                }
+                return w
+              }),
+          }
+        }
+
+        const kind = input.kind ?? "transfer"
+        const paidBack = kind === "borrow" && Boolean(input.paidBack)
+        const today = new Date().toISOString().slice(0, 10)
+        const nextWithdrawals = valid.map((row) => {
+          const id = crypto.randomUUID()
+          return {
+            id,
+            date: input.date,
+            amount: row.amount,
+            categoryId: row.categoryId,
+            kind,
+            createdAt,
+            ...(batchId ? { batchId } : {}),
+            ...(note ? { note } : {}),
+            ...(paidBack
+              ? {
+                  repaidAt: today,
+                  repaidDepositId: crypto.randomUUID(),
+                }
+              : {}),
+          }
+        })
+        const repayDeposits = paidBack
+          ? nextWithdrawals.map((w) => ({
+              id: w.repaidDepositId!,
+              date: today,
+              amount: w.amount,
+              categoryId: w.categoryId,
+              repayWithdrawalId: w.id,
+              createdAt: new Date().toISOString(),
+              ...(note ? { note } : {}),
+            }))
+          : []
+
+        return {
+          ...year,
+          deposits: [
+            ...existingDeposits.filter((d) => !removeDeposits.has(d.id)),
+            ...repayDeposits,
+          ],
+          withdrawals: [
+            ...year.withdrawals.filter((w) => !removeWithdrawals.has(w.id)),
+            ...nextWithdrawals,
           ],
         }
       }),
