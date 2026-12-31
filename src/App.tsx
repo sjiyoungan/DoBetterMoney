@@ -44,6 +44,43 @@ import type {
   YearBudget,
 } from "@/types/budget"
 
+function deleteCashMovesFromYear(
+  year: YearBudget,
+  depositIds: Set<string>,
+  withdrawalIds: Set<string>,
+): YearBudget {
+  const deposits = year.deposits ?? []
+  const linkedRepayIds = new Set(
+    deposits
+      .filter(
+        (d) => d.repayWithdrawalId && withdrawalIds.has(d.repayWithdrawalId),
+      )
+      .map((d) => d.id),
+  )
+  const removeDepositIds = new Set([...depositIds, ...linkedRepayIds])
+  const reopenBorrowIds = new Set(
+    deposits
+      .filter((d) => depositIds.has(d.id) && d.repayWithdrawalId)
+      .map((d) => d.repayWithdrawalId!),
+  )
+  return {
+    ...year,
+    deposits: deposits.filter((d) => !removeDepositIds.has(d.id)),
+    withdrawals: year.withdrawals
+      .filter((w) => !withdrawalIds.has(w.id))
+      .map((w) => {
+        if (!reopenBorrowIds.has(w.id)) return w
+        const {
+          repaidAt: _r,
+          repaidDepositId: _d,
+          undoneAt: _u,
+          ...rest
+        } = w
+        return rest
+      }),
+  }
+}
+
 export default function App() {
   const { user, profile, setPreferredRole, signOut } = useAuth()
   const freshPreview =
@@ -957,42 +994,16 @@ export default function App() {
     const depositIds = new Set(input.depositIds)
     const withdrawalIds = new Set(input.withdrawalIds)
     recordHistory()
-    patchWorkspace((prev) =>
-      updateActiveYearBudget(prev, (year) => {
-        const deposits = year.deposits ?? []
-        const linkedRepayIds = new Set(
-          deposits
-            .filter(
-              (d) =>
-                d.repayWithdrawalId &&
-                withdrawalIds.has(d.repayWithdrawalId),
-            )
-            .map((d) => d.id),
-        )
-        const removeDepositIds = new Set([...depositIds, ...linkedRepayIds])
-        const reopenBorrowIds = new Set(
-          deposits
-            .filter((d) => depositIds.has(d.id) && d.repayWithdrawalId)
-            .map((d) => d.repayWithdrawalId!),
-        )
-        return {
-          ...year,
-          deposits: deposits.filter((d) => !removeDepositIds.has(d.id)),
-          withdrawals: year.withdrawals
-            .filter((w) => !withdrawalIds.has(w.id))
-            .map((w) => {
-              if (!reopenBorrowIds.has(w.id)) return w
-              const {
-                repaidAt: _r,
-                repaidDepositId: _d,
-                undoneAt: _u,
-                ...rest
-              } = w
-              return rest
-            }),
-        }
-      }),
-    )
+    patchWorkspace((prev) => {
+      const years: BudgetWorkspace["years"] = { ...prev.years }
+      // Open borrows are copied onto later year pages, so drop the same IDs
+      // everywhere. Otherwise a deleted borrow would reappear after a year switch.
+      for (const [key, year] of Object.entries(years)) {
+        if (!year) continue
+        years[key] = deleteCashMovesFromYear(year, depositIds, withdrawalIds)
+      }
+      return { ...prev, years }
+    })
   }
 
   function onUndoCashMoves(input: {
