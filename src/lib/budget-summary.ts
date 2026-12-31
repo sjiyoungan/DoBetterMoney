@@ -6,6 +6,7 @@ import type {
   Paycheck,
   Withdrawal,
 } from "@/types/budget"
+import { withdrawalReducesCash } from "@/lib/borrow-status"
 import { allocationKey } from "@/lib/format"
 
 export type CompositionPeriod = "month" | "year"
@@ -114,13 +115,7 @@ export function savingsActualForCategory(
     }
   }
   const withdrawn = withdrawals
-    .filter(
-      (w) =>
-        w.categoryId === cat.id &&
-        !w.undoneAt &&
-        // Paid-back borrows are status-only — they no longer reduce cash.
-        !(w.kind === "borrow" && w.repaidAt),
-    )
+    .filter((w) => w.categoryId === cat.id && withdrawalReducesCash(w))
     .reduce((sum, w) => sum + w.amount, 0)
   const deposited = deposits
     .filter(

@@ -1,4 +1,5 @@
 import { emptyYearBudget } from "@/data/empty"
+import { isOpenBorrow } from "@/lib/borrow-status"
 import { mergeAllocationsOntoPaychecks, prefillAllocations } from "@/lib/allocations"
 import {
   paybackRemaining,
@@ -171,10 +172,43 @@ export function listYears(workspace: BudgetWorkspace): number[] {
     .sort((a, b) => a - b)
 }
 
+function priorYearKey(
+  workspace: BudgetWorkspace,
+  year: number,
+): string | null {
+  const earlier = listYears(workspace).filter((y) => y < year)
+  const prior = earlier[earlier.length - 1]
+  return prior === undefined ? null : String(prior)
+}
+
+/** Mark copies of prior-year withdrawals so later pages do not subtract them twice. */
+function markCarriedWithdrawals(
+  workspace: BudgetWorkspace,
+  slice: YearBudget,
+  year: number,
+): YearBudget {
+  const priorKey = priorYearKey(workspace, year)
+  if (!priorKey) return slice
+  const priorIds = new Set(
+    (workspace.years[priorKey]?.withdrawals ?? []).map((w) => w.id),
+  )
+  if (priorIds.size === 0) return slice
+  return {
+    ...slice,
+    withdrawals: (slice.withdrawals ?? []).map((w) =>
+      priorIds.has(w.id) ? { ...w, carriedForward: true } : w,
+    ),
+  }
+}
+
 export function getActiveYearBudget(workspace: BudgetWorkspace): YearBudget {
   const key = String(workspace.activeYear)
   const raw = workspace.years[key] ?? emptyYearBudget()
-  return clampYearBudget(raw, workspace.activeYear)
+  return markCarriedWithdrawals(
+    workspace,
+    clampYearBudget(raw, workspace.activeYear),
+    workspace.activeYear,
+  )
 }
 
 /** Keep only Jan 1–Dec 31 columns/allocations for the given year. */
@@ -294,8 +328,32 @@ function endingPaybackGoal(slice: YearBudget, cat: Category): number {
 
 function openBorrowsFrom(slice: YearBudget): Withdrawal[] {
   return (slice.withdrawals ?? [])
-    .filter((w) => w.kind === "borrow" && !w.repaidAt && !w.undoneAt)
+    .filter((w) => isOpenBorrow(w))
     .map((w) => ({ ...w }))
+}
+
+/** Later-year copies keep the prior page’s repay / delete status. */
+function syncCarriedBorrowStatus(
+  target: Withdrawal,
+  source: Withdrawal | undefined,
+): Withdrawal {
+  if (!source || target.kind !== "borrow" || source.kind !== "borrow") {
+    return target
+  }
+  const next: Withdrawal = { ...target }
+  // Keep the previous one-way repay copy: a paid-back source marks the later copy.
+  if (!next.repaidAt && source.repaidAt) {
+    next.repaidAt = source.repaidAt
+    next.repaidDepositId = source.repaidDepositId
+  }
+  if (source.deletedAt) {
+    next.deletedAt = source.deletedAt
+    next.deleteRefunded = source.deleteRefunded === true
+  } else {
+    delete next.deletedAt
+    delete next.deleteRefunded
+  }
+  return next
 }
 
 /**
@@ -710,12 +768,8 @@ function mergeWithdrawalsForward(
   for (const w of target.withdrawals ?? []) {
     if (!nextCategoryIds.has(w.categoryId)) continue
     const src = sourceById.get(w.id)
-    if (w.kind === "borrow" && !w.repaidAt && src?.repaidAt) {
-      out.push({
-        ...w,
-        repaidAt: src.repaidAt,
-        repaidDepositId: src.repaidDepositId,
-      })
+    if (w.kind === "borrow" && src?.kind === "borrow") {
+      out.push(syncCarriedBorrowStatus(w, src))
       seen.add(w.id)
       continue
     }

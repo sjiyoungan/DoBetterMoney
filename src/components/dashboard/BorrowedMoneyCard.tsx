@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { formatMoney, formatPayDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { isOpenBorrow } from "@/lib/borrow-status"
 import type { Bucket, Withdrawal } from "@/types/budget"
 
 export type BorrowedPart = {
@@ -33,8 +34,8 @@ export type BorrowedRow = {
 type Props = {
   rows: BorrowedRow[]
   onRepay: (withdrawalIds: string[]) => void
-  /** Permanently remove an open borrow (Ji Borrowed section). */
-  onDelete?: (withdrawalIds: string[]) => void
+  /** Delete an open borrow (Ji Borrowed section). `refund` puts cash back. */
+  onDelete?: (withdrawalIds: string[], refund: boolean) => void
   /** Opens transfer history (Ji section header). */
   onOpenHistory?: () => void
   /** `card` matches Liz summary cards; `section` matches Ji panel blocks. */
@@ -53,9 +54,7 @@ export function openBorrowedRows(
     }
   }
 
-  const open = withdrawals.filter(
-    (w) => w.kind === "borrow" && !w.repaidAt && !w.undoneAt,
-  )
+  const open = withdrawals.filter((w) => isOpenBorrow(w))
   const groups = new Map<string, BorrowedRow>()
 
   for (const withdrawal of open) {
@@ -101,44 +100,17 @@ export function BorrowedMoneyCard({
   const [pendingDelete, setPendingDelete] = useState<BorrowedRow | null>(null)
 
   const deleteDialog = onDelete ? (
-    <Dialog
-      open={pendingDelete !== null}
+    <DeleteBorrowDialog
+      row={pendingDelete}
       onOpenChange={(open) => {
         if (!open) setPendingDelete(null)
       }}
-    >
-      <DialogContent className="p-6 sm:max-w-sm" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Delete this borrow?</DialogTitle>
-          <DialogDescription>
-            {pendingDelete
-              ? `This removes the ${formatMoney(pendingDelete.total)} borrow from ${formatPayDate(pendingDelete.date)}. The amount goes back to the category balance.`
-              : "This removes the recorded borrow. The amount goes back to the category balance."}{" "}
-            This can’t be undone from here.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="-mx-6 -mb-6 px-6 py-4 sm:justify-between">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setPendingDelete(null)}
-          >
-            Keep borrow
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => {
-              if (!pendingDelete) return
-              onDelete(pendingDelete.withdrawalIds)
-              setPendingDelete(null)
-            }}
-          >
-            Delete
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      onConfirm={(refund) => {
+        if (!pendingDelete) return
+        onDelete(pendingDelete.withdrawalIds, refund)
+        setPendingDelete(null)
+      }}
+    />
   ) : null
 
   if (variant === "section") {
@@ -222,6 +194,69 @@ export function BorrowedMoneyCard({
         </ul>
       )}
     </div>
+  )
+}
+
+export function DeleteBorrowDialog({
+  row,
+  onOpenChange,
+  onConfirm,
+}: {
+  row: Pick<BorrowedRow, "total" | "date" | "parts"> | null
+  onOpenChange: (open: boolean) => void
+  onConfirm: (refund: boolean) => void
+}) {
+  const split = (row?.parts.length ?? 0) > 1
+  const categoryLabel = split
+    ? "these categories"
+    : (row?.parts[0]?.categoryName ?? "the category")
+  const amount = row ? formatMoney(row.total) : "this amount"
+  const dateLabel = row ? formatPayDate(row.date) : ""
+
+  return (
+    <Dialog open={row !== null} onOpenChange={onOpenChange}>
+      <DialogContent className="p-6 sm:max-w-md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Delete this borrow?</DialogTitle>
+          <DialogDescription>
+            {row
+              ? `Choose what happens to the ${amount} from ${dateLabel}. The record stays in history either way.`
+              : "Choose whether the money goes back. The record stays in history either way."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <button
+            type="button"
+            className="rounded-lg border border-input bg-white px-3 py-2.5 text-left text-sm text-foreground transition-colors hover:border-neutral-300"
+            onClick={() => onConfirm(true)}
+          >
+            <span className="block font-medium">Delete and put money back</span>
+            <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+              {amount} goes back to {categoryLabel}.
+            </span>
+          </button>
+          <button
+            type="button"
+            className="rounded-lg border border-input bg-white px-3 py-2.5 text-left text-sm text-foreground transition-colors hover:border-neutral-300"
+            onClick={() => onConfirm(false)}
+          >
+            <span className="block font-medium">Delete with no refund</span>
+            <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+              {amount} stays off {categoryLabel}.
+            </span>
+          </button>
+        </div>
+        <DialogFooter className="-mx-6 -mb-6 px-6 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            Keep borrow
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -7,6 +7,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { deletedBorrowHistoryLabel } from "@/lib/borrow-status"
 import {
   allocationKey,
   formatMoney,
@@ -60,6 +61,7 @@ type HistoryItem = {
   amount?: number
   comment?: string
   borrow?: boolean
+  status?: string
 }
 
 const PLANNED_PREVIEW = 6
@@ -119,6 +121,7 @@ function historyLabel(item: HistoryItem): string {
   if (item.kind === "repayment") return "Payback"
   if (item.kind === "payment") return "Payment"
   if (item.kind === "withdrawal") {
+    if (item.status) return item.status
     return item.borrow ? "Borrow" : "Withdrawal"
   }
   return item.comment ?? "Comment"
@@ -248,6 +251,7 @@ export function CategoryDrawer({
           amount: -Math.abs(w.amount),
           comment: w.note,
           borrow: w.kind === "borrow",
+          status: deletedBorrowHistoryLabel(w) ?? undefined,
         })
       }
       for (const d of deposits) {

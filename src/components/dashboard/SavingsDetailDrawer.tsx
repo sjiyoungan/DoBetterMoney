@@ -12,6 +12,7 @@ import {
   COMPOSITION_COLORS,
   savingsActualForCategory,
 } from "@/lib/budget-summary"
+import { deletedBorrowHistoryLabel } from "@/lib/borrow-status"
 import { allocationKey, formatMoney, formatPayDate } from "@/lib/format"
 import { blushHoverClass, cn } from "@/lib/utils"
 import type {
@@ -43,6 +44,7 @@ type HistoryItem = {
   amount: number
   comment?: string
   borrow?: boolean
+  status?: string
 }
 
 function findCategory(
@@ -79,6 +81,7 @@ function historyLabel(item: HistoryItem): string {
   if (item.kind === "carryover") return "Carry over"
   if (item.kind === "deposit") return "Deposit"
   if (item.kind === "repayment") return "Payback"
+  if (item.status) return item.status
   if (item.borrow) return "Borrow"
   return "Withdrawal"
 }
@@ -165,6 +168,7 @@ export function SavingsDetailDrawer({
         amount: -Math.abs(w.amount),
         comment: w.note,
         borrow: w.kind === "borrow",
+        status: deletedBorrowHistoryLabel(w) ?? undefined,
       })
     }
 

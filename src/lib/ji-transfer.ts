@@ -1,3 +1,4 @@
+import { withdrawalReducesCash } from "@/lib/borrow-status"
 import { allocationKey } from "@/lib/format"
 import type {
   Bucket,
@@ -214,10 +215,11 @@ export function accountCategoryBalances(
       undoneAt?: string
       kind?: string
       repaidAt?: string
+      deletedAt?: string
+      deleteRefunded?: boolean
+      carriedForward?: boolean
     }
-    if (row.undoneAt) continue
-    // Paid-back borrows are status-only — they no longer reduce cash.
-    if (row.kind === "borrow" && row.repaidAt) continue
+    if (!withdrawalReducesCash(row)) continue
     withdrawnByCategory.set(
       row.categoryId,
       (withdrawnByCategory.get(row.categoryId) ?? 0) + row.amount,
