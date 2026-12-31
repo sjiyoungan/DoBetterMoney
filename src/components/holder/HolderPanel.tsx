@@ -603,6 +603,9 @@ export function HolderPanel({
         variant="section"
         rows={borrowedRows}
         onRepay={onRepayBorrow}
+        onDelete={(withdrawalIds) =>
+          onDeleteCashMoves({ depositIds: [], withdrawalIds })
+        }
         onOpenHistory={() => setCashMoveHistoryOpen(true)}
       />
       </div>

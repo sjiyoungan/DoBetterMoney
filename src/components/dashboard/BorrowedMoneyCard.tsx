@@ -1,4 +1,14 @@
-import { CircleCheck, History, MessageSquareText } from "lucide-react"
+import { useState } from "react"
+import { CircleCheck, History, MessageSquareText, Trash2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { formatMoney, formatPayDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Bucket, Withdrawal } from "@/types/budget"
@@ -23,6 +33,8 @@ export type BorrowedRow = {
 type Props = {
   rows: BorrowedRow[]
   onRepay: (withdrawalIds: string[]) => void
+  /** Permanently remove an open borrow (Ji Borrowed section). */
+  onDelete?: (withdrawalIds: string[]) => void
   /** Opens transfer history (Ji section header). */
   onOpenHistory?: () => void
   /** `card` matches Liz summary cards; `section` matches Ji panel blocks. */
@@ -80,61 +92,108 @@ export function openBorrowedRows(
 export function BorrowedMoneyCard({
   rows,
   onRepay,
+  onDelete,
   onOpenHistory,
   variant = "card",
   className,
 }: Props) {
   const total = rows.reduce((sum, row) => sum + row.total, 0)
+  const [pendingDelete, setPendingDelete] = useState<BorrowedRow | null>(null)
+
+  const deleteDialog = onDelete ? (
+    <Dialog
+      open={pendingDelete !== null}
+      onOpenChange={(open) => {
+        if (!open) setPendingDelete(null)
+      }}
+    >
+      <DialogContent className="p-6 sm:max-w-sm" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Delete this borrow?</DialogTitle>
+          <DialogDescription>
+            {pendingDelete
+              ? `This removes the ${formatMoney(pendingDelete.total)} borrow from ${formatPayDate(pendingDelete.date)}. The amount goes back to the category balance.`
+              : "This removes the recorded borrow. The amount goes back to the category balance."}{" "}
+            This can’t be undone from here.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="-mx-6 -mb-6 px-6 py-4 sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPendingDelete(null)}
+          >
+            Keep borrow
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => {
+              if (!pendingDelete) return
+              onDelete(pendingDelete.withdrawalIds)
+              setPendingDelete(null)
+            }}
+          >
+            Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  ) : null
 
   if (variant === "section") {
     return (
-      <section
-        className={cn(
-          "flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white",
-          className,
-        )}
-      >
-        <div className="border-b border-neutral-200 py-3 pl-6 pr-4">
-          <div className="flex h-8 items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-foreground">
-              Borrowed
-            </h2>
-            <div className="flex items-center gap-2">
-              {rows.length > 0 ? (
-                <p className="text-sm tabular-nums text-muted-foreground">
-                  {formatMoney(total)}
-                </p>
-              ) : null}
-              {onOpenHistory ? (
-                <button
-                  type="button"
-                  title="Deposit & withdraw history"
-                  className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  onClick={onOpenHistory}
-                >
-                  <History className="size-4" />
-                </button>
-              ) : null}
+      <>
+        <section
+          className={cn(
+            "flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white",
+            className,
+          )}
+        >
+          <div className="border-b border-neutral-200 py-3 pl-6 pr-4">
+            <div className="flex h-8 items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-foreground">
+                Borrowed
+              </h2>
+              <div className="flex items-center gap-2">
+                {rows.length > 0 ? (
+                  <p className="text-sm tabular-nums text-muted-foreground">
+                    {formatMoney(total)}
+                  </p>
+                ) : null}
+                {onOpenHistory ? (
+                  <button
+                    type="button"
+                    title="Deposit & withdraw history"
+                    className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    onClick={onOpenHistory}
+                  >
+                    <History className="size-4" />
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
-        </div>
-        {rows.length === 0 ? (
-          <p className="py-4 pl-6 pr-4 text-sm text-muted-foreground">
-            No open borrows.
-          </p>
-        ) : (
-          <ul className="divide-y divide-neutral-100">
-            {rows.map((row) => (
-              <BorrowedRowItem
-                key={row.key}
-                row={row}
-                onRepay={onRepay}
-                dense
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+          {rows.length === 0 ? (
+            <p className="py-4 pl-6 pr-4 text-sm text-muted-foreground">
+              No open borrows.
+            </p>
+          ) : (
+            <ul className="divide-y divide-neutral-100">
+              {rows.map((row) => (
+                <BorrowedRowItem
+                  key={row.key}
+                  row={row}
+                  onRepay={onRepay}
+                  onDelete={onDelete ? () => setPendingDelete(row) : undefined}
+                  dense
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+        {deleteDialog}
+      </>
     )
   }
 
@@ -169,10 +228,12 @@ export function BorrowedMoneyCard({
 function BorrowedRowItem({
   row,
   onRepay,
+  onDelete,
   dense = false,
 }: {
   row: BorrowedRow
   onRepay: (withdrawalIds: string[]) => void
+  onDelete?: () => void
   dense?: boolean
 }) {
   const note = row.note?.trim()
@@ -226,6 +287,17 @@ function BorrowedRowItem({
           </ul>
         ) : null}
       </div>
+      {onDelete ? (
+        <button
+          type="button"
+          title="Delete this borrow"
+          aria-label={`Delete ${formatMoney(row.total)} borrow from ${categoryLabel}`}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          onClick={onDelete}
+        >
+          <Trash2 className="size-4" strokeWidth={1.75} />
+        </button>
+      ) : null}
       <button
         type="button"
         title="Mark paid back"
