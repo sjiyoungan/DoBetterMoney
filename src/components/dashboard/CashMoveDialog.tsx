@@ -42,6 +42,10 @@ export type CashMoveSubmit = {
   allocations?: CashMoveAllocation[]
   /** Edit borrow: mark (or keep) paid back. */
   paidBack?: boolean
+  /** Edit borrow: keep or mark deleted. */
+  deleted?: boolean
+  /** With deleted: true = money put back, false = no refund. */
+  deleteRefunded?: boolean
 }
 
 export type CashMoveInitialValues = {
@@ -51,6 +55,8 @@ export type CashMoveInitialValues = {
   kind?: WithdrawalKind
   note?: string
   paidBack?: boolean
+  deleted?: boolean
+  deleteRefunded?: boolean
 }
 
 function todayIsoDate(): string {
@@ -110,6 +116,8 @@ export function CashMoveDialog({
   const [kind, setKind] = useState<WithdrawalKind>("transfer")
   const [note, setNote] = useState("")
   const [paidBack, setPaidBack] = useState(false)
+  const [deleted, setDeleted] = useState(false)
+  const [deleteRefunded, setDeleteRefunded] = useState(true)
   const [date, setDate] = useState(todayIsoDate)
   const [totalAmount, setTotalAmount] = useState("")
   const [allocations, setAllocations] = useState<AllocationDraft[]>([newDraft()])
@@ -127,6 +135,8 @@ export function CashMoveDialog({
       setKind(initialValues.kind ?? "transfer")
       setNote(initialValues.note ?? "")
       setPaidBack(Boolean(initialValues.paidBack))
+      setDeleted(Boolean(initialValues.deleted))
+      setDeleteRefunded(initialValues.deleteRefunded !== false)
       setDate(initialValues.date || todayIsoDate())
       setTotalAmount(formatAmountValue(initialValues.total))
       setAllocations(
@@ -141,6 +151,8 @@ export function CashMoveDialog({
     setKind("transfer")
     setNote("")
     setPaidBack(false)
+    setDeleted(false)
+    setDeleteRefunded(true)
     setDate(todayIsoDate())
     setTotalAmount("")
     setAllocations([newDraft()])
@@ -284,7 +296,7 @@ export function CashMoveDialog({
       allocations: parsedAllocations,
       ...(mode === "withdraw" ? { kind } : {}),
       ...(mode === "withdraw" && kind === "borrow" && editing
-        ? { paidBack }
+        ? { paidBack: deleted ? false : paidBack, deleted, deleteRefunded }
         : {}),
       ...(trimmed ? { note: trimmed } : {}),
     })
@@ -301,6 +313,13 @@ export function CashMoveDialog({
   const showBalance = mode === "withdraw" || options.some((o) => o.amount !== 0)
   const primaryLabel = editing ? "Save" : title
   const showBorrowBadge = editing && mode === "withdraw" && kind === "borrow"
+  const borrowBadgeLabel = deleted
+    ? deleteRefunded
+      ? "Deleted · put back"
+      : "Deleted · no refund"
+    : paidBack
+      ? "Paid back"
+      : "Unpaid"
   const showKindTabs = mode === "withdraw"
   const showDollar = editing && mode === "withdraw"
   const showAllocationHint =
@@ -324,12 +343,14 @@ export function CashMoveDialog({
               <span
                 className={cn(
                   "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium",
-                  paidBack
-                    ? "bg-emerald-100 text-emerald-800"
-                    : "bg-[#F8E4E7] text-[#8A4A55]",
+                  deleted
+                    ? "bg-neutral-100 text-neutral-700"
+                    : paidBack
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-[#F8E4E7] text-[#8A4A55]",
                 )}
               >
-                {paidBack ? "Paid back" : "Unpaid"}
+                {borrowBadgeLabel}
               </span>
             ) : null}
           </div>
@@ -512,7 +533,7 @@ export function CashMoveDialog({
             </div>
           </div>
 
-          {editing && mode === "withdraw" && kind === "borrow" ? (
+          {editing && mode === "withdraw" && kind === "borrow" && !deleted ? (
             <button
               type="button"
               className="rounded-lg border border-input bg-white px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-neutral-300"
@@ -538,6 +559,66 @@ export function CashMoveDialog({
                   : "Same as checking it off on Borrowed"}
               </span>
             </button>
+          ) : null}
+
+          {editing && mode === "withdraw" && kind === "borrow" ? (
+            <div className="grid gap-2">
+              <button
+                type="button"
+                className="rounded-lg border border-input bg-white px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-neutral-300"
+                onClick={() => {
+                  setDeleted((prev) => !prev)
+                  if (!deleted) setPaidBack(false)
+                }}
+              >
+                <span className="block font-medium">
+                  {deleted ? "Deleted" : "Mark deleted"}
+                </span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                  {deleted
+                    ? "Turn off to put this borrow back on Borrowed"
+                    : "Remove from Borrowed and keep it in history"}
+                </span>
+              </button>
+              {deleted ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                      deleteRefunded
+                        ? "border-neutral-800 bg-white text-foreground"
+                        : "border-input bg-white text-muted-foreground hover:border-neutral-300",
+                    )}
+                    onClick={() => setDeleteRefunded(true)}
+                  >
+                    <span className="block font-medium text-foreground">
+                      Money put back
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                      Cash returns to the category
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                      !deleteRefunded
+                        ? "border-neutral-800 bg-white text-foreground"
+                        : "border-input bg-white text-muted-foreground hover:border-neutral-300",
+                    )}
+                    onClick={() => setDeleteRefunded(false)}
+                  >
+                    <span className="block font-medium text-foreground">
+                      No refund
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                      Cash stays off the category
+                    </span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           <Input

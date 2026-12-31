@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { ChevronDown, History, Pencil, Settings, Trash2, Undo2 } from "lucide-react"
 import {
   BorrowedMoneyCard,
+  DeleteBorrowDialog,
   openBorrowedRows,
 } from "@/components/dashboard/BorrowedMoneyCard"
 import {
@@ -26,6 +27,7 @@ import {
   sourceBucketsForJi,
   transferRowsForPaycheck,
 } from "@/lib/ji-transfer"
+import { deletedBorrowHistoryLabel } from "@/lib/borrow-status"
 import { formatMoney, formatPayDate } from "@/lib/format"
 import { blushHoverClass, cn } from "@/lib/utils"
 import type {
@@ -57,6 +59,10 @@ type CashMoveHistoryGroup = {
   withdrawalKind?: WithdrawalKind
   /** Borrow withdraw that was checked off as paid back. */
   paidBack?: boolean
+  /** Borrow was deleted; stays in history. */
+  deletedAt?: string
+  /** With deletedAt: true = money put back. */
+  deleteRefunded?: boolean
   /** Deposit created by Borrowed → check. */
   isRepay?: boolean
   undoneAt?: string
@@ -108,6 +114,15 @@ type Props = {
     depositIds: string[]
     withdrawalIds: string[]
   }) => void
+  onDeleteBorrow: (input: {
+    withdrawalIds: string[]
+    refund: boolean
+  }) => void
+  onUpdateBorrowDelete: (input: {
+    withdrawalIds: string[]
+    deleted: boolean
+    refund?: boolean
+  }) => void
   onReplaceCashMove: (input: {
     mode: "deposit" | "withdrawal"
     replaceDepositIds: string[]
@@ -118,6 +133,8 @@ type Props = {
     kind?: "transfer" | "borrow"
     note?: string
     paidBack?: boolean
+    deleted?: boolean
+    deleteRefunded?: boolean
   }) => void
   onRepayBorrow: (withdrawalIds: string[] | string) => void
   onCategoryNoteChange: (categoryId: string, note: string) => void
@@ -180,6 +197,10 @@ function buildCashMoveHistory(
       ) {
         existing.paidBack = false
       }
+      if (kind === "withdrawal" && "deletedAt" in row && row.deletedAt) {
+        existing.deletedAt = existing.deletedAt ?? row.deletedAt
+        existing.deleteRefunded = row.deleteRefunded === true
+      }
       return
     }
     const withdrawalKind =
@@ -192,17 +213,25 @@ function buildCashMoveHistory(
       kind === "withdrawal" && "repaidAt" in row
         ? Boolean(row.repaidAt)
         : undefined
+    const deletedAt =
+      kind === "withdrawal" && "deletedAt" in row ? row.deletedAt : undefined
+    const deleteRefunded =
+      kind === "withdrawal" && "deleteRefunded" in row
+        ? row.deleteRefunded
+        : undefined
     groups.set(key, {
       key,
       kind,
       date: row.date,
       createdAt: row.createdAt,
       // Sort by the money date first; createdAt only breaks ties.
-      sortKey: `${row.date}\0${row.createdAt ?? row.undoneAt ?? ""}`,
+      sortKey: `${row.date}\0${row.createdAt ?? row.undoneAt ?? deletedAt ?? ""}`,
       total: row.amount,
       note: row.note,
       withdrawalKind,
       paidBack,
+      deletedAt,
+      deleteRefunded,
       isRepay,
       undoneAt: row.undoneAt,
       parts: [part],
@@ -254,6 +283,8 @@ export function HolderPanel({
   onDeposit,
   onUndoCashMoves,
   onDeleteCashMoves,
+  onDeleteBorrow,
+  onUpdateBorrowDelete,
   onReplaceCashMove,
   onRepayBorrow,
   onCategoryNoteChange,
@@ -266,6 +297,8 @@ export function HolderPanel({
     new Set(),
   )
   const [editingCashMove, setEditingCashMove] =
+    useState<CashMoveHistoryGroup | null>(null)
+  const [pendingBorrowDelete, setPendingBorrowDelete] =
     useState<CashMoveHistoryGroup | null>(null)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [depositOpen, setDepositOpen] = useState(false)
@@ -421,6 +454,11 @@ export function HolderPanel({
   }
 
   function deleteCashMoveGroup(group: CashMoveHistoryGroup) {
+    if (group.kind === "withdrawal" && group.withdrawalKind === "borrow") {
+      setPendingBorrowDelete(group)
+      setEditingCashMove(null)
+      return
+    }
     onDeleteCashMoves({
       depositIds: group.depositIds,
       withdrawalIds: group.withdrawalIds,
@@ -432,7 +470,8 @@ export function HolderPanel({
       group.kind === "withdrawal" &&
       group.withdrawalKind === "borrow" &&
       !group.paidBack &&
-      !group.undoneAt
+      !group.undoneAt &&
+      !group.deletedAt
     )
   }
 
@@ -442,7 +481,12 @@ export function HolderPanel({
     // Undone moves and paid-back borrows are already ignored in balances — no credit.
     if (
       editingCashMove.undoneAt ||
-      (editingCashMove.withdrawalKind === "borrow" && editingCashMove.paidBack)
+      (editingCashMove.withdrawalKind === "borrow" &&
+        editingCashMove.deletedAt &&
+        editingCashMove.deleteRefunded) ||
+      (editingCashMove.withdrawalKind === "borrow" &&
+        editingCashMove.paidBack &&
+        !editingCashMove.deletedAt)
     ) {
       return accountRows
     }
@@ -472,6 +516,8 @@ export function HolderPanel({
       kind: editingCashMove.withdrawalKind,
       note: editingCashMove.note,
       paidBack: editingCashMove.paidBack,
+      deleted: Boolean(editingCashMove.deletedAt),
+      deleteRefunded: editingCashMove.deleteRefunded,
     }
   }, [editingCashMove])
 
@@ -603,8 +649,8 @@ export function HolderPanel({
         variant="section"
         rows={borrowedRows}
         onRepay={onRepayBorrow}
-        onDelete={(withdrawalIds) =>
-          onDeleteCashMoves({ depositIds: [], withdrawalIds })
+        onDelete={(withdrawalIds, refund) =>
+          onDeleteBorrow({ withdrawalIds, refund })
         }
         onOpenHistory={() => setCashMoveHistoryOpen(true)}
       />
@@ -801,6 +847,11 @@ export function HolderPanel({
                       ? `Payback · ${group.parts[0]?.categoryName ?? "Savings"}`
                       : (group.parts[0]?.categoryName ?? "Savings")
                   const unpaid = isOpenBorrow(group)
+                  const deletedLabel = deletedBorrowHistoryLabel(group)
+                  const refundedDelete = Boolean(
+                    group.deletedAt && group.deleteRefunded,
+                  )
+                  const mutedAmount = undone || refundedDelete
                   return (
                     <li key={group.key} className="text-sm">
                       <div className="flex items-center gap-3">
@@ -812,7 +863,7 @@ export function HolderPanel({
                             type="button"
                             className={cn(
                               "flex min-w-0 flex-1 items-center gap-1 text-left transition-colors",
-                              undone
+                              mutedAmount
                                 ? "text-muted-foreground"
                                 : "text-foreground hover:text-foreground",
                             )}
@@ -832,7 +883,7 @@ export function HolderPanel({
                           <span
                             className={cn(
                               "min-w-0 flex-1 truncate",
-                              undone
+                              mutedAmount
                                 ? "text-muted-foreground"
                                 : "text-foreground",
                             )}
@@ -850,7 +901,7 @@ export function HolderPanel({
                         <span
                           className={cn(
                             "w-20 shrink-0 text-right tabular-nums",
-                            undone
+                            mutedAmount
                               ? "text-muted-foreground line-through"
                               : "text-foreground",
                           )}
@@ -887,6 +938,14 @@ export function HolderPanel({
                       {group.undoneAt ? (
                         <p className="mt-1 text-xs text-muted-foreground">
                           Undone {formatPayDate(group.undoneAt.slice(0, 10))}
+                        </p>
+                      ) : null}
+                      {deletedLabel ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {deletedLabel}
+                          {group.deletedAt
+                            ? ` ${formatPayDate(group.deletedAt.slice(0, 10))}`
+                            : ""}
                         </p>
                       ) : null}
                     </li>
@@ -932,12 +991,13 @@ export function HolderPanel({
               }
             : undefined
         }
-        onUndoPaidBack={
+          onUndoPaidBack={
           editingCashMove &&
           editingCashMove.kind === "withdrawal" &&
           editingCashMove.withdrawalKind === "borrow" &&
           editingCashMove.paidBack &&
-          !editingCashMove.undoneAt
+          !editingCashMove.undoneAt &&
+          !editingCashMove.deletedAt
             ? () => {
                 undoCashMoveGroup(editingCashMove)
                 setEditingCashMove(null)
@@ -946,20 +1006,78 @@ export function HolderPanel({
         }
         onSubmit={(input) => {
           if (!editingCashMove) return
+          const allocations = input.allocations ?? [
+            { categoryId: input.categoryId, amount: input.amount },
+          ]
+          const sameAllocations =
+            allocations.length === editingCashMove.parts.length &&
+            allocations.every((row, index) => {
+              const part = editingCashMove.parts[index]
+              return (
+                part &&
+                part.categoryId === row.categoryId &&
+                part.amount === row.amount
+              )
+            })
+          const statusOnlyBorrow =
+            editingCashMove.kind === "withdrawal" &&
+            editingCashMove.withdrawalKind === "borrow" &&
+            input.kind === "borrow" &&
+            (input.date || editingCashMove.date) === editingCashMove.date &&
+            (input.note ?? "") === (editingCashMove.note ?? "") &&
+            Boolean(input.paidBack) === Boolean(editingCashMove.paidBack) &&
+            sameAllocations
+          if (statusOnlyBorrow) {
+            onUpdateBorrowDelete({
+              withdrawalIds: editingCashMove.withdrawalIds,
+              deleted: Boolean(input.deleted),
+              refund: input.deleteRefunded,
+            })
+            setEditingCashMove(null)
+            return
+          }
           onReplaceCashMove({
             mode: editingCashMove.kind,
             replaceDepositIds: editingCashMove.depositIds,
             replaceWithdrawalIds: editingCashMove.withdrawalIds,
             date: input.date || editingCashMove.date,
             createdAt: editingCashMove.createdAt,
-            allocations: input.allocations ?? [
-              { categoryId: input.categoryId, amount: input.amount },
-            ],
+            allocations,
             kind: input.kind,
             note: input.note,
             paidBack: input.paidBack,
+            deleted: input.deleted,
+            deleteRefunded: input.deleteRefunded,
           })
           setEditingCashMove(null)
+        }}
+      />
+
+      <DeleteBorrowDialog
+        row={
+          pendingBorrowDelete
+            ? {
+                total: pendingBorrowDelete.total,
+                date: pendingBorrowDelete.date,
+                parts: pendingBorrowDelete.parts.map((part) => ({
+                  withdrawalId: part.id,
+                  categoryId: part.categoryId,
+                  categoryName: part.categoryName,
+                  amount: part.amount,
+                })),
+              }
+            : null
+        }
+        onOpenChange={(open) => {
+          if (!open) setPendingBorrowDelete(null)
+        }}
+        onConfirm={(refund) => {
+          if (!pendingBorrowDelete) return
+          onDeleteBorrow({
+            withdrawalIds: pendingBorrowDelete.withdrawalIds,
+            refund,
+          })
+          setPendingBorrowDelete(null)
         }}
       />
 

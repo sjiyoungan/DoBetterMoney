@@ -131,6 +131,18 @@ export type Withdrawal = {
   repaidAt?: string
   /** Deposit created when this borrow was repaid. */
   repaidDepositId?: string
+  /** When this borrow was deleted (ISO datetime); stays in history. */
+  deletedAt?: string
+  /**
+   * Set with `deletedAt`. `true` = money put back on the category;
+   * `false` = completely deleted, cash stays off the category.
+   */
+  deleteRefunded?: boolean
+  /**
+   * Runtime-only: this row is a copy of a prior-year withdrawal.
+   * Later-year cash already includes that move in the opening carry.
+   */
+  carriedForward?: boolean
 }
 
 /** Cash put back into a savings category (e.g. Liz pays back a borrow). */

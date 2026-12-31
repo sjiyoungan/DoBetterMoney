@@ -6,6 +6,10 @@ import { HolderPanel } from "@/components/holder/HolderPanel"
 import { AppHeader } from "@/components/layout/AppHeader"
 import { createEmptyWorkspace, emptyWorkspace } from "@/data/empty"
 import { applyAmountToFuture } from "@/lib/apply-to-future"
+import {
+  applyBorrowDelete,
+  clearBorrowDelete,
+} from "@/lib/borrow-status"
 import { renamePaycheckDate } from "@/lib/paycheck-date"
 import { reorderById } from "@/lib/reorder"
 import {
@@ -74,11 +78,31 @@ function deleteCashMovesFromYear(
           repaidAt: _r,
           repaidDepositId: _d,
           undoneAt: _u,
+          deletedAt: _del,
+          deleteRefunded: _ref,
           ...rest
         } = w
         return rest
       }),
   }
+}
+
+function mapBorrowIdsAcrossYears(
+  workspace: BudgetWorkspace,
+  ids: Set<string>,
+  mapper: (w: YearBudget["withdrawals"][number]) => YearBudget["withdrawals"][number],
+): BudgetWorkspace {
+  const years: BudgetWorkspace["years"] = { ...workspace.years }
+  for (const [key, year] of Object.entries(years)) {
+    if (!year) continue
+    years[key] = {
+      ...year,
+      withdrawals: (year.withdrawals ?? []).map((w) =>
+        ids.has(w.id) && w.kind === "borrow" ? mapper(w) : w,
+      ),
+    }
+  }
+  return propagateStructureForward({ ...workspace, years }, workspace.startYear)
 }
 
 export default function App() {
@@ -996,14 +1020,50 @@ export default function App() {
     recordHistory()
     patchWorkspace((prev) => {
       const years: BudgetWorkspace["years"] = { ...prev.years }
-      // Open borrows are copied onto later year pages, so drop the same IDs
-      // everywhere. Otherwise a deleted borrow would reappear after a year switch.
+      // Cash-move Delete still removes the record. Borrow deletes from the
+      // Borrowed card use onDeleteBorrow so the row stays in history.
       for (const [key, year] of Object.entries(years)) {
         if (!year) continue
         years[key] = deleteCashMovesFromYear(year, depositIds, withdrawalIds)
       }
       return { ...prev, years }
     })
+  }
+
+  function onDeleteBorrow(input: {
+    withdrawalIds: string[]
+    refund: boolean
+  }) {
+    const ids = new Set(input.withdrawalIds)
+    if (ids.size === 0) return
+    const now = new Date().toISOString()
+    recordHistory()
+    patchWorkspace((prev) =>
+      mapBorrowIdsAcrossYears(prev, ids, (w) =>
+        applyBorrowDelete(w, w.deletedAt ?? now, input.refund),
+      ),
+    )
+  }
+
+  function onUpdateBorrowDelete(input: {
+    withdrawalIds: string[]
+    deleted: boolean
+    refund?: boolean
+  }) {
+    const ids = new Set(input.withdrawalIds)
+    if (ids.size === 0) return
+    const now = new Date().toISOString()
+    recordHistory()
+    patchWorkspace((prev) =>
+      mapBorrowIdsAcrossYears(prev, ids, (w) => {
+        if (!input.deleted) return clearBorrowDelete(w)
+        return applyBorrowDelete(
+          w,
+          w.deletedAt ?? now,
+          input.refund === true,
+        )
+      }),
+    )
   }
 
   function onUndoCashMoves(input: {
@@ -1090,6 +1150,8 @@ export default function App() {
     note?: string
     /** When editing a borrow, whether it should stay/mark paid back. */
     paidBack?: boolean
+    deleted?: boolean
+    deleteRefunded?: boolean
   }) {
     const valid = input.allocations.filter(
       (row) => row.categoryId && Number.isFinite(row.amount) && row.amount > 0,
@@ -1101,8 +1163,8 @@ export default function App() {
     const removeDeposits = new Set(input.replaceDepositIds)
     const removeWithdrawals = new Set(input.replaceWithdrawalIds)
     recordHistory()
-    patchWorkspace((prev) =>
-      updateActiveYearBudget(prev, (year) => {
+    patchWorkspace((prev) => {
+      const updated = updateActiveYearBudget(prev, (year) => {
         const existingDeposits = year.deposits ?? []
         // Drop repay deposits tied to withdrawals we're replacing.
         for (const d of existingDeposits) {
@@ -1176,7 +1238,14 @@ export default function App() {
 
         const kind = input.kind ?? "transfer"
         const paidBack = kind === "borrow" && Boolean(input.paidBack)
+        const deleted = kind === "borrow" && Boolean(input.deleted)
         const today = new Date().toISOString().slice(0, 10)
+        const priorDeleted = year.withdrawals.find(
+          (w) => removeWithdrawals.has(w.id) && w.deletedAt,
+        )
+        const deletedAt = deleted
+          ? (priorDeleted?.deletedAt ?? new Date().toISOString())
+          : undefined
         const nextWithdrawals = valid.map((row) => ({
           id: crypto.randomUUID(),
           date: input.date,
@@ -1186,7 +1255,13 @@ export default function App() {
           createdAt,
           ...(batchId ? { batchId } : {}),
           ...(note ? { note } : {}),
-          ...(paidBack ? { repaidAt: today } : {}),
+          ...(paidBack && !deleted ? { repaidAt: today } : {}),
+          ...(deleted
+            ? {
+                deletedAt,
+                deleteRefunded: input.deleteRefunded === true,
+              }
+            : {}),
         }))
 
         return {
@@ -1197,8 +1272,33 @@ export default function App() {
             ...nextWithdrawals,
           ],
         }
-      }),
-    )
+      })
+      if (input.mode !== "withdrawal" || input.kind !== "borrow") {
+        return updated
+      }
+      const deleted = Boolean(input.deleted)
+      const now = new Date().toISOString()
+      const years: BudgetWorkspace["years"] = { ...updated.years }
+      for (const [key, year] of Object.entries(years)) {
+        if (!year || key === String(updated.activeYear)) continue
+        years[key] = {
+          ...year,
+          withdrawals: (year.withdrawals ?? []).map((w) => {
+            if (!removeWithdrawals.has(w.id) || w.kind !== "borrow") return w
+            if (!deleted) return clearBorrowDelete(w)
+            return applyBorrowDelete(
+              w,
+              w.deletedAt ?? now,
+              input.deleteRefunded === true,
+            )
+          }),
+        }
+      }
+      return propagateStructureForward(
+        { ...updated, years },
+        updated.startYear,
+      )
+    })
   }
 
   function onRepayBorrow(withdrawalIds: string[] | string) {
@@ -1347,6 +1447,8 @@ export default function App() {
                 onDeposit={onDeposit}
                 onUndoCashMoves={onUndoCashMoves}
                 onDeleteCashMoves={onDeleteCashMoves}
+                onDeleteBorrow={onDeleteBorrow}
+                onUpdateBorrowDelete={onUpdateBorrowDelete}
                 onReplaceCashMove={onReplaceCashMove}
                 onRepayBorrow={onRepayBorrow}
                 onCategoryNoteChange={onCategoryNoteChange}
